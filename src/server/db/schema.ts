@@ -142,6 +142,16 @@ export const episodeStageHistory = sqliteTable(
   (table) => [index("episode_stage_history_idx").on(table.episodeId, table.position)],
 );
 
+export const episodeResearch = sqliteTable("episode_research", {
+  episodeId: text("episode_id").primaryKey().notNull().references(() => episodes.id, { onDelete: "cascade" }),
+  searchQuery: text("search_query").notNull().default(""),
+  researchNotes: text("research_notes").notNull().default(""),
+  sources: text("sources").notNull().default(""),
+  editorialDirection: text("editorial_direction").notNull().default(""),
+  factSheet: text("fact_sheet").notNull().default(""),
+  updatedAt: updatedAt(),
+});
+
 export const episodeAssets = sqliteTable(
   "episode_assets",
   {
@@ -223,6 +233,7 @@ export const schema = {
   programs,
   programBlocks,
   episodes,
+  episodeResearch,
   episodeStageHistory,
   episodeAssets,
   episodePublications,

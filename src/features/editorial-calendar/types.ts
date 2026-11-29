@@ -9,6 +9,24 @@ export type PodcastProgram = {
   blocks: ProgramBlock[];
 };
 export type EpisodeStage = "pauta" | "recording" | "editing" | "publication" | "done";
+export type EpisodeResearchDraft = {
+  searchQuery: string;
+  researchNotes: string;
+  sources: string;
+  editorialDirection: string;
+  factSheet: string;
+  revision: number | null;
+};
+
+export const emptyResearch: EpisodeResearchDraft = {
+  searchQuery: "",
+  researchNotes: "",
+  sources: "",
+  editorialDirection: "",
+  factSheet: "",
+  revision: null,
+};
+
 export type EpisodeCalendarItem = {
   id: string;
   programId: string;
@@ -26,6 +44,7 @@ export type EpisodeCalendarItem = {
   description: string;
   mentioned: string;
   pauta: string;
+  research: EpisodeResearchDraft;
   publications: Record<string, string>;
   history: { stage: string; enteredAt: string | null; completedAt: string | null }[];
   assets: { id: string; kind: string; altText: string; publicUrl?: string }[];

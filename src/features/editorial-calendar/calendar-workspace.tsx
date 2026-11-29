@@ -11,8 +11,9 @@ import type { EditorialField } from "@/features/episodes/editorial-actions";
 import { saveProgram, type CreateProgramInput } from "@/features/programs/actions";
 import { EpisodeDetailsForm, EpisodeImageLinks, EpisodePublications, EpisodeTextEditor, imageLabels } from "./episode-editor";
 import { EpisodeRecorder } from "./episode-recorder";
+import { EpisodeResearchPanel } from "./episode-research";
 import { uploadEpisodeAsset } from "./episode-upload";
-import type { EpisodeCalendarItem, EpisodeStage, PodcastProgram } from "./types";
+import { emptyResearch, type EpisodeCalendarItem, type EpisodeStage, type PodcastProgram } from "./types";
 
 const weekdayLabels = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 const stageLabels: Record<EpisodeStage, string> = { pauta: "Pauta", recording: "Gravação", editing: "Edição", publication: "Publicação", done: "Concluído" };
@@ -153,6 +154,7 @@ export function CalendarWorkspace({ userName, programs: initialPrograms, episode
           description: "",
           mentioned: "",
           pauta: result.data.pauta,
+          research: emptyResearch,
           publications: {},
           history: [{ stage: "pauta", enteredAt: new Date().toISOString(), completedAt: null }],
           assets: [],
@@ -419,6 +421,7 @@ function EpisodeDialogPanel({ episode, onClose, onComplete, busy, onChange }: {
   const tabs = [
     ["overview", "Visão geral"],
     ["images", "Imagens"],
+    ["research", "Pesquisa e insumos"],
     ["editorial", "Editorial e pauta"],
     ["audio", "Áudio"],
     ["publication", "Publicação"],
@@ -480,6 +483,9 @@ function EpisodeDialogPanel({ episode, onClose, onComplete, busy, onChange }: {
           })} />
         </>}
         {tab === "editorial" && <EpisodeTextEditor episode={episode} field="pauta" onChange={editText} />}
+        <div hidden={tab !== "research"}>
+          <EpisodeResearchPanel episode={episode} onSave={(research) => onChange((current) => ({ ...current, research }))} />
+        </div>
         <div hidden={tab !== "audio"}>
           <AssetUploadPanel episode={episode} kinds={["raw_audio", "final_audio"]} onAssetUploaded={addAsset} />
           <EpisodeRecorder episodeId={episode.id} onSave={addAsset} />

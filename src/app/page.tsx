@@ -2,10 +2,11 @@ import { asc, eq, inArray } from "drizzle-orm";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { CalendarWorkspace } from "@/features/editorial-calendar/calendar-workspace";
+import { emptyResearch } from "@/features/editorial-calendar/types";
 import { SetupNotice } from "@/features/auth/setup-notice";
 import { auth, authSetupIssues } from "@/server/auth";
 import { db } from "@/server/db";
-import { episodeAssets, episodePublications, episodeStageHistory, episodes, programs, programBlocks } from "@/server/db/schema";
+import { episodeAssets, episodePublications, episodeResearch, episodeStageHistory, episodes, programs, programBlocks } from "@/server/db/schema";
 
 export const dynamic = "force-dynamic";
 
@@ -22,12 +23,16 @@ export default async function HomePage() {
     db.select().from(programs).where(eq(programs.ownerId, ownerId)).orderBy(asc(programs.name)),
     db.select().from(episodes).where(eq(episodes.ownerId, ownerId)).orderBy(asc(episodes.productionDate)),
   ]);
-  const [blocks, history, assets, publications] = await Promise.all([
+  const [blocks, history, assets, publications, research] = await Promise.all([
     programRows.length ? db.select().from(programBlocks).where(inArray(programBlocks.programId, programRows.map((program) => program.id))) : Promise.resolve([]),
     episodeRows.length ? db.select().from(episodeStageHistory).where(inArray(episodeStageHistory.episodeId, episodeRows.map((episode) => episode.id))) : Promise.resolve([]),
     episodeRows.length ? db.select().from(episodeAssets).where(inArray(episodeAssets.episodeId, episodeRows.map((episode) => episode.id))) : Promise.resolve([]),
     episodeRows.length ? db.select().from(episodePublications).where(inArray(episodePublications.episodeId, episodeRows.map((episode) => episode.id))) : Promise.resolve([]),
+    episodeRows.length ? db.select().from(episodeResearch).where(inArray(episodeResearch.episodeId, episodeRows.map((episode) => episode.id))) : Promise.resolve([]),
   ]);
+  const researchByEpisode = new Map(research.map(({ episodeId, updatedAt, ...fields }) => [
+    episodeId, { ...fields, revision: updatedAt.getTime() },
+  ]));
 
   return <CalendarWorkspace
     userName={session.user.name}
@@ -59,6 +64,7 @@ export default async function HomePage() {
       description: episode.descriptionHtml,
       mentioned: episode.mentionedHtml,
       pauta: episode.pautaDocument,
+      research: researchByEpisode.get(episode.id) ?? emptyResearch,
       publications: Object.fromEntries(publications.filter((item) => item.episodeId === episode.id && item.url)
         .map((item) => [item.platform, item.url!])),
       history: history.filter((item) => item.episodeId === episode.id)

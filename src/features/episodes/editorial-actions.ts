@@ -2,10 +2,11 @@
 
 import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
+import type { EpisodeResearchDraft } from "@/features/editorial-calendar/types";
 import { getCurrentUserId } from "@/server/auth/session";
 import { completeWithOpenRouter } from "@/server/ai/openrouter";
 import { db } from "@/server/db";
-import { episodeAssets, episodePublications, episodes } from "@/server/db/schema";
+import { episodeAssets, episodePublications, episodeResearch, episodes } from "@/server/db/schema";
 import type { ActionResult } from "@/features/programs/actions";
 
 const editorialField = z.enum(["description", "mentioned", "pauta"]);
@@ -23,6 +24,39 @@ const saveInput = z.object({
   content: z.string().max(100_000),
   previous: z.string().max(100_000),
 });
+
+const researchInput = z.object({
+  episodeId: z.uuid(),
+  searchQuery: z.string().trim().max(500),
+  researchNotes: z.string().max(20_000),
+  sources: z.string().max(20_000),
+  editorialDirection: z.string().max(10_000),
+  factSheet: z.string().max(10_000),
+  revision: z.number().int().nonnegative().nullable(),
+});
+
+export async function saveEpisodeResearch(raw: z.infer<typeof researchInput>): Promise<ActionResult<EpisodeResearchDraft>> {
+  const parsed = researchInput.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: "Revise o tamanho dos campos de pesquisa." };
+  const ownerId = await getCurrentUserId();
+  if (!ownerId) return { ok: false, error: "Sua sessão expirou. Entre novamente." };
+  const { episodeId, revision, ...fields } = parsed.data;
+
+  return db.transaction(async (tx) => {
+    const [episode] = await tx.select({ id: episodes.id }).from(episodes)
+      .where(and(eq(episodes.id, episodeId), eq(episodes.ownerId, ownerId))).limit(1);
+    if (!episode) return { ok: false, error: "Episódio não encontrado." };
+    const [existing] = await tx.select({ updatedAt: episodeResearch.updatedAt }).from(episodeResearch)
+      .where(eq(episodeResearch.episodeId, episodeId)).limit(1);
+    const latest = existing?.updatedAt.getTime() ?? null;
+    if (latest !== revision) return { ok: false, error: "A pesquisa mudou em outra sessão. Recarregue antes de salvar." };
+    const updatedAt = new Date(Math.max(Date.now(), (latest ?? 0) + 1));
+    const values = { ...fields, updatedAt };
+    await tx.insert(episodeResearch).values({ episodeId, ...values })
+      .onConflictDoUpdate({ target: episodeResearch.episodeId, set: values });
+    return { ok: true, data: { ...fields, revision: updatedAt.getTime() } };
+  });
+}
 
 export async function saveEditorialText(raw: z.infer<typeof saveInput>): Promise<ActionResult<{ content: string }>> {
   const parsed = saveInput.safeParse(raw);
