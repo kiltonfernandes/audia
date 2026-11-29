@@ -1,65 +1,155 @@
 # Audia
 
-Audia is a web app for supporting the production, recording, and publishing of podcasts. Its interface and workflows will be designed around the needs of the podcast creator.
+Audia is a podcast production workspace for planning, recording, editing, and publishing episodes. Its first application baseline turns the approved calendar prototype into a real web app with an empty database and integrations that can be connected through Vercel environment variables.
 
 ## Product direction
 
-- Build a clean, minimal dashboard that keeps the current work easy to understand.
-- Offer light, dark, high-contrast light, and high-contrast dark appearance modes, selectable from Settings; high-contrast light is the default.
-- Use Heavynauta's purple and deep navy palette as subtle visual accents.
-- Choose technologies based on the needs of each part of the app. Use Rust where it is a good fit, such as performance-sensitive processing; choose a suitable web language and framework for the interface and application flow.
-- Keep the interface and its design distinct. Other repositories may provide context for future integrations, but their code and files do not belong in Audia unless explicitly requested.
+- Keep the workspace clean, minimal, and focused on the production calendar.
+- Support 3-day, 1-week, 2-week, month, 3-month, 6-month, and year views.
+- Provide light, dark, high-contrast light, and high-contrast dark appearance modes. High-contrast light is the default.
+- Track each episode through pauta, recording, editing, and publication, with dates when stages are completed.
+- Keep the app visually distinct. Other repositories can inform future product decisions, but their code and files are not copied into Audia.
+- Use TypeScript for the web product and Rust only when a performance-sensitive audio-processing component benefits from it.
+
+## Architecture
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the service boundaries, data flow, deployment notes, and known integration setup requirements.
+
+| Responsibility | Service / technology |
+| --- | --- |
+| Web app and server actions | Next.js App Router, React, TypeScript |
+| Database and migrations | Turso (libSQL) with Drizzle ORM |
+| Sign-in and sessions | Better Auth |
+| Episode audio and images | Cloudflare R2, S3-compatible multipart uploads |
+| Editorial AI | OpenRouter, server-side only |
+| Agent integrations | Audia's authenticated, read-only MCP endpoint |
+| Hosting target | Vercel |
+
+All services except framework and schema tooling require user-provided credentials. No database records, programs, episodes, sample media, or API secrets are committed.
+
+## Free start and growth
+
+- Turso's current Free plan includes 5 GB of storage, 500 million row reads, and 10 million row writes each month; it also caps the number of databases. See [Turso pricing](https://turso.tech/pricing).
+- Cloudflare R2 Standard currently includes 10 GB-month of storage, 1 million Class A operations, and 10 million Class B operations per month. R2 egress is free, and usage above the allowance is billed. See [R2 pricing](https://developers.cloudflare.com/r2/pricing/).
+- OpenRouter's `openrouter/free` router costs $0 per token and chooses a currently available free model. Free providers can be rate-limited or unavailable, so set a paid model later if the editorial flow needs consistent response quality or capacity. See [OpenRouter free models](https://openrouter.ai/collections/free-models/).
+- Vercel Hobby is free for personal, non-commercial use; a commercial podcast product requires a plan that permits its use. See [Vercel Hobby](https://vercel.com/docs/plans/hobby).
+
+These allowances are enough to start prototyping real workflows, but “free” is quota-based rather than unlimited. Monitor usage as the audio archive grows.
+
+## Local development
+
+Requirements: Node.js 20.9+ and npm.
+
+```bash
+npm install
+Copy-Item .env.example .env.local
+npm run db:migrate
+npm run dev
+```
+
+The local database is created at `.local/audia.db` and starts empty. `drizzle/` contains the checked-in schema migration. For local sign-in, set a long random `BETTER_AUTH_SECRET` in `.env.local`; do not commit it.
+
+Useful commands:
+
+```bash
+npm run dev
+npm run typecheck
+npm run lint
+npm run build
+npm run db:generate
+npm run db:migrate
+npm run db:studio
+```
+
+`db:generate` creates a migration from the schema. Review and commit that SQL when changing the schema. `db:migrate` applies pending migrations to the database configured in the environment.
+
+## Environment variables
+
+Copy `.env.example` to `.env.local` for local development. In Vercel, create the same variables in Project Settings → Environment Variables. Use production credentials there; never put secret values in GitHub.
+
+| Variable | Purpose |
+| --- | --- |
+| `TURSO_DATABASE_URL` | Turso `libsql://` database URL. Local default is `file:.local/audia.db`. |
+| `TURSO_AUTH_TOKEN` | Turso database access token; blank for local file DB. |
+| `BETTER_AUTH_SECRET` | Random secret used to sign sessions; use at least 32 random bytes. |
+| `BETTER_AUTH_URL` | Canonical Audia app URL, including scheme. |
+| `APP_URL` | Public app URL sent to OpenRouter and used in integration links. |
+| `R2_ACCOUNT_ID` | Cloudflare account ID for the R2 S3 endpoint. |
+| `R2_ACCESS_KEY_ID` | R2 service access key with access only to the Audia bucket. |
+| `R2_SECRET_ACCESS_KEY` | Secret for that R2 service key. |
+| `R2_BUCKET_NAME` | Private bucket for episode media. |
+| `OPENROUTER_API_KEY` | Server-side key for AI-assisted editorial generation. |
+| `OPENROUTER_MODEL` | OpenRouter model identifier; default is `openrouter/free`. |
+
+### Turso setup
+
+Create an empty Turso database, configure its URL and token, then run `npm run db:migrate`. Audia does not seed any records. Database schema changes should go through Drizzle migrations.
+
+### R2 setup
+
+Create a private R2 bucket and a service key scoped to that bucket. Audia sends multipart file parts directly from the browser to R2 using short-lived signed URLs; large audio files do not pass through Vercel Functions. Configure bucket CORS to allow the deployed Audia origin to `PUT` objects and expose the `ETag` response header. Keep the bucket private: downloads use short-lived signed URLs.
+
+### OpenRouter
+
+Keep the API key server-side. The first AI action generates an episode pauta from the selected theme, the program's opening/closing segways, and its block prompts. It does not automatically browse or verify news links. Set `OPENROUTER_MODEL` to a model available to your OpenRouter account.
+
+## MCP
+
+Audia exposes `POST /api/mcp` as a stateless Streamable HTTP MCP server. Sign in to Audia, open **Configurações e integrações**, create a named connection key, then configure your MCP client with the endpoint and the generated bearer token. The secret is shown once; only its SHA-256 hash is stored, and each key can be revoked.
+
+Available tools are read-only:
+
+- `list_podcasts`
+- `search_episodes`
+- `get_episode_files` (returns private download links that expire after five minutes)
+
+Each key can access only the owner account's content. MCP is an optional agent interface; regular Audia upload and editing workflows use the app directly.
+
+## Prototype archive
+
+The self-contained design iterations remain under [`prototypes/`](prototypes/). They are historical references and are not part of the Next.js route tree or production UI.
 
 ## Change log
 
-Record each meaningful project change here in release-note style. Add new entries at the top so the latest update is always first. Use the date of the change and summarize what changed for the project.
+Add each meaningful change at the top of this log, in release-note style, with its date and a concise summary.
 
-### 2026-11-29 — v1.6 episode workspace, status history, images, and editorial tools
+### 2026-11-29 — v0.2.0 application foundation and integrations
 
-- Added `v1.6.html` with a completion timeline for Pauta, Gravação, Edição, and Publicação. Each completed stage records its date in browser storage.
-- Added description and mentioned-items editors with local saving and copy controls, plus an Images section for the episode cover and three description images.
-- Expanded Editorial e pauta with an editable pauta document, program segways and prompts, save/copy/paste/preview controls, and clear prototype actions for future generation and research integrations.
-- Kept the left-side section list and right-side detail layout. Audio and Publication remain as the agreed placeholder sections.
+- Replaced the root-level standalone HTML prototype with a Next.js 16 App Router and TypeScript application. Archived the approved v1.2–v1.6 prototypes under `prototypes/`.
+- Added empty-first Turso/libSQL schema and Drizzle migrations for accounts, programs, episode stages, editorial content, assets, and MCP keys. No sample rows or seeded user data are included.
+- Added Better Auth sign-in, program and episode creation, generated episode title conventions, stage completion history, calendar views, filters, and appearance modes.
+- Added private Cloudflare R2 multipart uploads and expiring file links for episode images and audio.
+- Added server-side OpenRouter pauta generation and an owner-scoped, read-only MCP endpoint for programs, episodes, and temporary asset links.
+- Documented local setup, Vercel environment variables, R2 CORS, Turso migrations, and MCP connection setup.
+
+### 2026-11-29 — v1.6 episode workspace prototype
+
+- Added a completion timeline for Pauta, Gravação, Edição, and Publicação, plus the episode description, mentioned items, and image sections.
+- Expanded Editorial e pauta with an editable pauta concept, segways, program prompts, and preview/copy controls.
+- Kept the left-side section list and right-side detail layout. Audio and Publication remained prototype placeholders.
 
 ### 2026-11-29 — v1.5 episode workspace and automatic titles
 
-- Added `v1.5.html` with a dedicated episode workspace opened from calendar episodes, organized into Overview, Editorial and pauta, Audio, and Publication sections.
-- Removed manual episode title entry. New titles follow the convention `Program · Ep. NN — Theme`.
-- Kept the news topic required and added an optional reference URL, shown as a link in the episode workspace when supplied.
-- Added a concise production-stage overview and displayed the program's opening/closing segways and block prompts in the editorial section.
+- Added an episode workspace organized into Overview, Editorial and pauta, Audio, and Publication sections.
+- Removed manual episode title entry. Titles follow `Program · Ep. NN — Theme`.
+- Required the news topic and allowed an optional reference URL.
 
 ### 2026-11-29 — v1.4 required episode theme and Heavynauta identity
 
-- Added `v1.4.html` with high-contrast light mode as the default, stronger button contrast, and the supplied Heavynauta logo and purple/navy accents.
-- After saving a program, the flow now continues directly to create its first episode.
-- Made episode theme mandatory: provide both a band and album, or switch to News and provide a news topic.
-- Included theme variables with each episode's pauta outline, program prompts, opening segway, and closing segway.
-- Added a live pauta preview and kept this prototype's program and episode data in browser local storage.
+- Set high-contrast light as the default and introduced Heavynauta purple and navy as subtle accents.
+- Required a band and album, or a news topic, before creating an episode.
+- Continued from program creation directly into its first episode.
 
 ### 2026-11-29 — v1.3 program and episode flow
 
-- Added `v1.3.html` with an “Adicionar episódio” flow that starts from a program picker and an empty state for new users.
-- Added program setup for a name, start date, weekly publishing days, free-text opening and closing segways, and named pauta blocks with individual prompts.
-- Added episode scheduling that suggests the next allowed weekday, validates the program cadence, previews the pauta structure, and adds the episode to the calendar.
-- Program settings and created episodes persist in the browser's local storage for this prototype.
+- Added program setup for a name, start date, weekly publishing days, opening/closing segways, and pauta blocks with individual prompts.
+- Added episode scheduling based on a program's weekly cadence.
 
-### 2026-11-29 — Production editorial calendar refinements
+### 2026-11-29 — v1.2 production editorial calendar prototype
 
-- Renamed the standalone prototype to `v1.2.html` and the main screen to “Produção editorial”.
-- Refined the interface typography and added a light high-contrast theme alongside dark high contrast.
-- Changed the two-week view to stack one week above the next.
-- Added episode filters for stage, status, and podcast, plus grouping by stage, status, or podcast.
-- Renamed the primary action to “Adicionar episódio”.
-
-### 2026-11-29 — Self-contained calendar prototype
-
-- Added `v1.2.html`, a standalone interactive calendar concept for podcast production.
-- Added selectable views for 3 days, 1 week, 2 weeks, 1 month, 3 months, 6 months, and 1 year, with previous, next, and today navigation.
-- Added sample episode milestones for pauta, recording, editing, and publication, plus appearance-mode cycling in Settings.
+- Added calendar views from 3 days through 1 year, stacked two-week view, episode filters, grouping, and appearance mode controls.
 
 ### 2026-11-29 — Initial product and design direction
 
 - Defined Audia as a web app supporting podcast production, recording, and publishing.
-- Chose a clean, minimal dashboard as the starting design direction.
-- Established light, dark, and high-contrast modes, selectable in Settings.
-- Agreed to choose technologies by task, using Rust when it is a suitable fit.
+- Established the clean dashboard direction, appearance modes, and task-appropriate technology choices.

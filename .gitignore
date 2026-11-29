@@ -1,0 +1,16 @@
+node_modules/
+.next/
+out/
+build/
+dist/
+.vercel/
+.env
+.env.*
+!.env.example
+.local/
+*.db
+*.db-shm
+*.db-wal
+coverage/
+*.tsbuildinfo
+next-env.d.ts
