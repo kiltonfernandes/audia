@@ -9,6 +9,7 @@ import { CalendarDays, ChevronLeft, ChevronRight, CircleHelp, Moon, Plus, Search
 import { createEpisode, completeCurrentStage, type CreateEpisodeInput } from "@/features/episodes/actions";
 import { generateEpisodePauta } from "@/features/episodes/ai-actions";
 import { createProgram, type CreateProgramInput } from "@/features/programs/actions";
+import { uploadEpisodeAsset } from "./episode-upload";
 import type { EpisodeCalendarItem, EpisodeStage, PodcastProgram } from "./types";
 
 const weekdayLabels = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
@@ -161,7 +162,14 @@ export function CalendarWorkspace({ userName, programs: initialPrograms, episode
     </main>
     {modal==="program"&&<ProgramDialog onClose={()=>setModal(null)} onSave={onCreateProgram} busy={busy}/>}
     {modal==="episode"&&<EpisodeDialog programs={programs} onClose={()=>setModal(null)} onSave={onCreateEpisode} busy={busy}/>}
-    {activeEpisode&&<EpisodeDialogPanel episode={activeEpisode} onClose={()=>setActiveEpisode(null)} onComplete={()=>onCompleteStage(activeEpisode.id)} busy={busy} onAssetUploaded={(asset)=>setActiveEpisode({...activeEpisode,assets:[...activeEpisode.assets,asset]})} onGeneratePauta={()=>startTransition(async()=>{const result=await generateEpisodePauta(activeEpisode.id);if(!result.ok){showToast(result.error);return}if(!result.data)return;setActiveEpisode({...activeEpisode,pauta:result.data.pauta});showToast("Pauta gerada pelo OpenRouter.");router.refresh()})}/>}
+    {activeEpisode&&<EpisodeDialogPanel episode={activeEpisode} onClose={()=>setActiveEpisode(null)} onComplete={()=>onCompleteStage(activeEpisode.id)} busy={busy} onAssetUploaded={(asset) => {
+      const episodeId = activeEpisode.id;
+      const addAsset = (episode: EpisodeCalendarItem) => episode.id === episodeId && !episode.assets.some((item) => item.id === asset.id)
+        ? { ...episode, assets: [...episode.assets, asset] }
+        : episode;
+      setEpisodes((all) => all.map(addAsset));
+      setActiveEpisode((open) => open ? addAsset(open) : open);
+    }} onGeneratePauta={()=>startTransition(async()=>{const result=await generateEpisodePauta(activeEpisode.id);if(!result.ok){showToast(result.error);return}if(!result.data)return;setActiveEpisode({...activeEpisode,pauta:result.data.pauta});showToast("Pauta gerada pelo OpenRouter.");router.refresh()})}/>}
     <div className={`toast ${toast?"show":""}`} role="status">{toast}</div>
   </div>;
 }
@@ -203,16 +211,59 @@ function EpisodeDialogPanel({episode,onClose,onComplete,busy,onGeneratePauta,onA
   return <Modal title={episode.title} kicker={`${episode.programName} · Episódio ${String(episode.number).padStart(2,"0")}`} onClose={onClose} wide><div className="detail-layout"><nav className="detail-nav">{[["overview","Visão geral"],["images","Imagens"],["editorial","Editorial e pauta"],["audio","Áudio"],["publication","Publicação"]].map(([id,label])=><button key={id} className={tab===id?"selected":""} onClick={()=>setTab(id)}>{label}<ChevronRight size={14}/></button>)}</nav><div className="detail-content">{tab==="overview"&&<><p className="eyebrow">Ciclo de produção</p><div className="stage-ruler">{stageOrder.slice(0,4).map((stage,index)=>{const history=episode.history.find(item=>item.stage===stage);const completed=Boolean(history?.completedAt)||index<stageIndex;return <div className={`ruler-step ${completed?"complete":""} ${index===stageIndex?"current":""}`} key={stage}><span>{completed?"✓":String(index+1).padStart(2,"0")}</span><b>{stageLabels[stage]}</b><small>{history?.completedAt?format(new Date(history.completedAt),"dd/MM/yyyy"):index===stageIndex?"Em andamento":"A iniciar"}</small></div>})}</div><div className="detail-summary"><div><small>Data de produção</small><b>{format(new Date(`${episode.date}T12:00:00`),"d 'de' MMMM 'de' yyyy",{locale:ptBR})}</b></div><div><small>Etapa atual</small><b>{stageLabels[current]}</b></div><div className="wide-summary"><small>Tema</small><b>{episode.topic}</b>{episode.newsUrl&&<a href={episode.newsUrl} target="_blank" rel="noreferrer">Abrir notícia de referência ↗</a>}</div></div>{stageIndex<4&&<button className="button-primary complete-stage" onClick={onComplete} disabled={busy}>Concluir {stageLabels[current]}</button>}</>}{tab==="images"&&<AssetUploadPanel episode={episode} kinds={["cover","description_logo","description_band","description_cover"]} onAssetUploaded={onAssetUploaded}/>}{tab==="editorial"&&<><p className="eyebrow">Editorial e pauta</p><div className="pauta-actions"><button className="button-primary" onClick={onGeneratePauta} disabled={busy}>Gerar pauta com IA</button></div><textarea className="pauta-text" value={episode.pauta} readOnly/><p className="dialog-hint">A geração usa o tema, os segways e os prompts deste programa. Notícias não são verificadas automaticamente.</p></>}{tab==="audio"&&<AssetUploadPanel episode={episode} kinds={["raw_audio","final_audio"]} onAssetUploaded={onAssetUploaded}/>}{tab==="publication"&&<div className="empty-detail"><strong>Publicação</strong><p>Os destinos e links de publicação serão configurados em uma próxima etapa.</p></div>}</div></div></Modal>;
 }
 
-function AssetUploadPanel({episode,kinds,onAssetUploaded}:{episode:EpisodeCalendarItem;kinds:string[];onAssetUploaded:(asset:EpisodeCalendarItem["assets"][number])=>void}) {
-  const [progress,setProgress]=useState("");const [message,setMessage]=useState("");const [busy,setBusy]=useState(false);
-  const labels:Record<string,string>={cover:"Capa do episódio",description_logo:"Logo",description_band:"Imagem da banda",description_cover:"Capa para a descrição",raw_audio:"Áudio bruto",final_audio:"Áudio final"};
-  async function upload(file:File,kind:string){setBusy(true);setMessage("");try{
-    const start=await fetch("/api/storage/multipart/start",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({episodeId:episode.id,fileName:file.name,contentType:file.type|| (kind.includes("audio")?"audio/mpeg":"image/jpeg"),fileSize:file.size,kind})});
-    if(!start.ok)throw new Error((await start.json()).error||"Não foi possível iniciar o upload.");const {key,uploadId,partSize,partCount}=await start.json() as {key:string;uploadId:string;partSize:number;partCount:number};const parts:{PartNumber:number;ETag:string}[]=[];
-    for(let batch=1;batch<=partCount;batch+=3){const numbers=Array.from({length:Math.min(3,partCount-batch+1)},(_,i)=>batch+i);const uploaded=await Promise.all(numbers.map(async partNumber=>{const signed=await fetch("/api/storage/multipart/sign-part",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({episodeId:episode.id,key,uploadId,partNumber})});if(!signed.ok)throw new Error("Não foi possível preparar uma parte do envio.");const {url}=await signed.json() as {url:string};const from=(partNumber-1)*partSize,to=Math.min(from+partSize,file.size);setProgress(`Enviando ${Math.round(to/file.size*100)}%`);const result=await fetch(url,{method:"PUT",body:file.slice(from,to)});const etag=result.headers.get("ETag");if(!result.ok||!etag)throw new Error("O envio foi interrompido. Tente novamente.");return {PartNumber:partNumber,ETag:etag}}));parts.push(...uploaded)}
-    const complete=await fetch("/api/storage/multipart/complete",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({episodeId:episode.id,key,uploadId,kind,fileName:file.name,parts})});if(!complete.ok)throw new Error((await complete.json()).error||"Não foi possível finalizar o upload.");const saved=await complete.json() as {id:string;kind:string;fileName:string};onAssetUploaded({id:saved.id,kind:saved.kind,altText:saved.fileName});setMessage("Arquivo enviado e associado ao episódio.");setProgress("");
-  }catch(error){setMessage(error instanceof Error?error.message:"O envio falhou.");setProgress("")}finally{setBusy(false)}}
-  return <div className="asset-upload-panel">{kinds.map(kind=><label key={kind} className="asset-input"><span><b>{labels[kind]}</b><small>{episode.assets.filter(asset=>asset.kind===kind).length} arquivo(s) salvo(s)</small></span><input type="file" accept={kind.includes("audio")?"audio/*":"image/png,image/jpeg,image/webp,image/avif"} disabled={busy} onChange={event=>{const file=event.currentTarget.files?.[0];if(file)void upload(file,kind);event.currentTarget.value=""}}/></label>)}{progress&&<p className="dialog-hint">{progress}</p>}{message&&<p className="dialog-hint">{message}</p>}</div>;
+function AssetUploadPanel({ episode, kinds, onAssetUploaded }: {
+  episode: EpisodeCalendarItem;
+  kinds: string[];
+  onAssetUploaded: (asset: EpisodeCalendarItem["assets"][number]) => void;
+}) {
+  const [progress, setProgress] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const labels: Record<string, string> = {
+    cover: "Capa do episódio", description_logo: "Logo", description_band: "Imagem da banda",
+    description_cover: "Capa para a descrição", raw_audio: "Áudio bruto", final_audio: "Áudio final",
+  };
+
+  async function upload(file: File, kind: string) {
+    setBusy(true);
+    setProgress("Preparando envio…");
+    setMessage("");
+    try {
+      const saved = await uploadEpisodeAsset(episode.id, file, kind, setProgress);
+      onAssetUploaded({ id: saved.id, kind: saved.kind, altText: saved.fileName });
+      setMessage("Arquivo enviado e associado ao episódio.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "O envio falhou.");
+    } finally {
+      setProgress("");
+      setBusy(false);
+    }
+  }
+
+  return <div className="asset-upload-panel">
+    {kinds.map((kind) => {
+      const assets = episode.assets.filter((asset) => asset.kind === kind);
+      return <div key={kind}>
+        <label className="asset-input">
+          <span><b>{labels[kind]}</b><small>{assets.length} arquivo(s) salvo(s)</small></span>
+          <input type="file" accept={kind.includes("audio") ? "audio/*,.mp3,.wav" : "image/png,image/jpeg,image/webp,image/avif"}
+            disabled={busy} onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file) void upload(file, kind);
+            }} />
+        </label>
+        {assets.length > 0 && <ul className="episode-file-list">
+          {assets.map((asset) => <li key={asset.id}>
+            <span>{asset.altText}</span>
+            <a className="button-secondary" href={`/api/storage/download?assetId=${asset.id}&redirect=1`}
+              aria-label={`Baixar ${asset.altText}`}>Baixar</a>
+          </li>)}
+        </ul>}
+      </div>;
+    })}
+    {(progress || message) && <p className="dialog-hint" role="status">{progress || message}</p>}
+  </div>;
 }
 
 function MiniMonth({date,episodes,onSelect}:{date:Date;episodes:EpisodeCalendarItem[];onSelect:(date:Date)=>void}) {

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getCurrentUserId } from "@/server/auth/session";
 import { db } from "@/server/db";
 import { episodes } from "@/server/db/schema";
+import { beginBoxUpload, boxUploadLimit, isBoxConfigured } from "@/server/storage/box";
 import { getR2Client, getR2Configuration } from "@/server/storage/r2";
 
 export const runtime = "nodejs";
@@ -31,6 +32,17 @@ export async function POST(request: Request) {
     .where(and(eq(episodes.id, input.episodeId), eq(episodes.ownerId, ownerId))).limit(1);
   if (!episode) return NextResponse.json({ error: "Episódio não encontrado." }, { status: 404 });
 
+  if (isBoxConfigured() && (input.kind === "raw_audio" || input.kind === "final_audio")) {
+    if (input.fileSize > boxUploadLimit) return NextResponse.json({ error: "O envio ao Box aceita arquivos de até 250 MB." }, { status: 413 });
+    try {
+      const upload = await beginBoxUpload({ ownerId, episodeId: input.episodeId, kind: input.kind, fileName: input.fileName, size: input.fileSize });
+      return NextResponse.json(upload, { headers: { "Cache-Control": "no-store" } });
+    } catch (error) {
+      if (error instanceof Error) console.error("Box upload initialization failed", error.message);
+      return NextResponse.json({ error: "Não foi possível iniciar o envio ao Box. Confira as credenciais e permissões da integração." }, { status: 502 });
+    }
+  }
+
   const { bucket } = getR2Configuration();
   const fileName = input.fileName.replace(/[\\/]/g, "_").replace(/[^\p{L}\p{N}._ -]/gu, "_");
   const key = `users/${ownerId}/episodes/${input.episodeId}/${crypto.randomUUID()}-${fileName}`;
@@ -42,5 +54,5 @@ export async function POST(request: Request) {
   }));
   if (!created.UploadId) return NextResponse.json({ error: "Não foi possível iniciar o envio ao R2." }, { status: 502 });
   const partSize = Math.max(16 * 1024 * 1024, Math.ceil(input.fileSize / 10_000));
-  return NextResponse.json({ key, uploadId: created.UploadId, partSize, partCount: Math.ceil(input.fileSize / partSize) });
+  return NextResponse.json({ provider: "r2", key, uploadId: created.UploadId, partSize, partCount: Math.ceil(input.fileSize / partSize) });
 }

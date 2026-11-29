@@ -20,7 +20,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the service boundaries, data flow, de
 | Web app and server actions | Next.js App Router, React, TypeScript |
 | Database and migrations | Turso (libSQL) with Drizzle ORM |
 | Sign-in and sessions | Better Auth |
-| Episode audio and images | Cloudflare R2, S3-compatible multipart uploads |
+| Episode audio and images | Box for audio when configured. Cloudflare R2 for images and S3-compatible audio storage. |
 | Editorial AI | OpenRouter, server-side only |
 | Agent integrations | Audia's authenticated, read-only MCP endpoint |
 | Hosting target | Vercel |
@@ -75,6 +75,9 @@ Copy `.env.example` to `.env.local` for local development. In Vercel, create the
 | `BETTER_AUTH_URL` | Canonical Audia app URL, including scheme. Audia can use the Vercel system URL when this is unset. |
 | `RESEND_API_KEY` | Server-only Resend sending key for password recovery. |
 | `AUTH_EMAIL_FROM` | Verified Resend sender, for example `Audia <audia@your-domain>`. The default test sender is `onboarding@resend.dev`. |
+| `BOX_CLIENT_ID` | Client ID of the Box server app used for audio. |
+| `BOX_CLIENT_SECRET` | Secret for the Box server app. |
+| `BOX_ENTERPRISE_ID` | Box enterprise ID from the app details. |
 | `APP_URL` | Public app URL sent to OpenRouter and used in integration links. |
 | `R2_ACCOUNT_ID` | Cloudflare account ID for the R2 S3 endpoint. |
 | `R2_ACCESS_KEY_ID` | R2 service access key with access only to the Audia bucket. |
@@ -96,6 +99,10 @@ Add `RESEND_API_KEY` to the production environment and redeploy. With the defaul
 ### R2 setup
 
 Create a private R2 bucket and a service key scoped to that bucket. Audia sends multipart file parts directly from the browser to R2 using short-lived signed URLs; large audio files do not pass through Vercel Functions. Configure bucket CORS to allow the deployed Audia origin to `PUT` objects and expose the `ETag` response header. Keep the bucket private: downloads use short-lived signed URLs.
+
+### Box audio setup
+
+Create a [Box server app using Client Credentials Grant](https://developer.box.com/guides/authentication/client-credentials/client-credentials-setup), keep app-only access, and grant file read and write scopes. Add the Audia origin, such as `https://audia-black.vercel.app`, to the Box app's CORS settings. Add `BOX_CLIENT_ID`, `BOX_CLIENT_SECRET`, and `BOX_ENTERPRISE_ID` to Vercel and deploy. Box audio uploads use the service account's private `Audia` folder and accept files up to 250 MB. Select **Áudio** in an episode to upload or download a file.
 
 ### OpenRouter
 
@@ -120,6 +127,10 @@ The self-contained design iterations remain under [`prototypes/`](prototypes/). 
 ## Change log
 
 Add each meaningful change at the top of this log, in release-note style, with its date and a concise summary.
+
+### 2026-11-29 — Box episode audio
+
+- Added private Box uploads for raw and final episode audio, including chunked uploads over 50 MB and temporary download links.
 
 ### 2026-11-29 — Password recovery
 

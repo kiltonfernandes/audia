@@ -9,9 +9,10 @@ Audia should remain inexpensive to start, able to scale by separating structured
 ```text
 Browser ── Next.js / Vercel ── Turso (programs, episodes, stages, metadata)
    │                 ├────── OpenRouter (server-side editorial generation)
+   ├─ restricted upload token ─ Box (private audio)
    └─ signed multipart URLs ─ Cloudflare R2 (private audio and images)
 
-MCP client ── /api/mcp + per-user Audia bearer key ── Turso / short-lived R2 links
+MCP client ── /api/mcp + per-user Audia bearer key ── Turso / short-lived file links
 ```
 
 ### Web application
@@ -23,6 +24,8 @@ Next.js App Router and TypeScript handle server-rendered pages, authenticated se
 Turso/libSQL stores accounts and structured editorial records. Drizzle owns the schema and checked-in SQL migrations. The local database path is `.local/audia.db`; both it and all database files are ignored by Git. Production URLs and tokens are supplied as Vercel environment variables. There is no seed or demo-data script.
 
 ### Media storage
+
+When Box is configured, audio uploads go directly to the Box service account. The server exchanges its service token for a folder-bound upload token and signs a receipt for the episode, file name, and size. It verifies the resulting Box file before saving a reference in Turso. Signed download URLs are issued after checking episode ownership.
 
 Cloudflare R2 stores private audio and image objects. Audia authorizes a signed multipart upload per owned episode, then the browser sends chunks directly to R2. This avoids proxying large files through Vercel Functions. The database stores the media kind, object key, and display filename; it does not store the audio bytes. MCP file tools return a signed URL with a five-minute lifetime.
 

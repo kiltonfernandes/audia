@@ -5,7 +5,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { z } from "zod";
 import { db } from "@/server/db";
 import { episodeAssets, episodes, mcpApiKeys, programs } from "@/server/db/schema";
-import { createEpisodeAssetDownloadUrl } from "@/server/storage/r2";
+import { createEpisodeAssetDownloadUrl } from "@/server/storage/episode-assets";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -78,7 +78,7 @@ async function handle(request: Request) {
       kind: row.kind,
       name: row.name,
       downloadUrl: row.key ? await createEpisodeAssetDownloadUrl(row.key) : null,
-      urlExpiresInSeconds: row.key ? 300 : null,
+      urlExpiresInSeconds: row.key && !row.key.startsWith("box:") ? 300 : null,
     })));
     return { content: [{ type: "text", text: JSON.stringify(files) }] };
   });
