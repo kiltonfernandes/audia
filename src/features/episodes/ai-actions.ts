@@ -9,7 +9,7 @@ import { episodes, programBlocks, programs } from "@/server/db/schema";
 import { completeWithOpenRouter } from "@/server/ai/openrouter";
 import type { ActionResult } from "@/features/programs/actions";
 
-export async function generateEpisodePauta(episodeId: string): Promise<ActionResult<{ pauta: string }>> {
+export async function generateEpisodePauta(episodeId: string): Promise<ActionResult<{ content: string }>> {
   if (!z.string().uuid().safeParse(episodeId).success) return { ok: false, error: "Episódio inválido." };
   if (!auth) return { ok: false, error: "Configure o banco e a autenticação primeiro." };
   const session = await auth.api.getSession({ headers: await headers() });
@@ -24,18 +24,21 @@ export async function generateEpisodePauta(episodeId: string): Promise<ActionRes
   const blocks = await db.select().from(programBlocks).where(eq(programBlocks.programId, program.id)).orderBy(asc(programBlocks.position));
   const topic = episode.topicType === "news" ? `Assunto: ${episode.news}\nLink opcional: ${episode.newsUrl ?? "não informado"}` : `Banda: ${episode.band}\nÁlbum: ${episode.album}`;
   const prompt = [
-    `Crie uma pauta editorial para o episódio ${episode.title}.`,
+    `Crie o corpo da pauta editorial para o episódio ${episode.title}.`,
     topic,
-    `Segway de abertura do programa: ${program.intro || "não configurado"}`,
-    `Segway de encerramento do programa: ${program.outro || "não configurado"}`,
     "Blocos e prompts do programa:",
     ...blocks.map((block, index) => `${index + 1}. ${block.title}: ${block.prompt}`),
-    "Organize a pauta em Markdown. Preserve os segways literalmente. Para notícias, não invente fatos nem afirme que verificou o link.",
+    "Organize os blocos em Markdown. Entregue somente o corpo da pauta, sem título do episódio, segway de abertura ou encerramento. Para notícias, não invente fatos nem afirme que verificou o link.",
   ].join("\n\n");
   try {
-    const pauta = await completeWithOpenRouter(prompt);
-    await db.update(episodes).set({ pautaDocument: pauta, updatedAt: new Date() }).where(eq(episodes.id, episode.id));
-    return { ok: true, data: { pauta } };
+    const body = await completeWithOpenRouter(prompt);
+    const content = [
+      `# ${episode.title}`,
+      ...(program.intro ? ["## Segway de abertura", program.intro] : []),
+      body,
+      ...(program.outro ? ["## Segway de encerramento", program.outro] : []),
+    ].join("\n\n");
+    return { ok: true, data: { content } };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : "A geração editorial falhou." };
   }

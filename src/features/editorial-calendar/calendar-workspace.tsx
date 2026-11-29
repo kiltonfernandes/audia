@@ -6,9 +6,11 @@ import { useRouter } from "next/navigation";
 import { addDays, addMonths, endOfMonth, format, getDay, isSameDay, startOfMonth, startOfWeek } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { CalendarDays, ChevronLeft, ChevronRight, CircleHelp, Moon, Plus, Search, Settings2, Sun, X } from "lucide-react";
-import { createEpisode, completeCurrentStage, type CreateEpisodeInput } from "@/features/episodes/actions";
-import { generateEpisodePauta } from "@/features/episodes/ai-actions";
-import { createProgram, type CreateProgramInput } from "@/features/programs/actions";
+import { createAlbumBatch, createEpisode, completeCurrentStage, type CreateEpisodeInput } from "@/features/episodes/actions";
+import type { EditorialField } from "@/features/episodes/editorial-actions";
+import { saveProgram, type CreateProgramInput } from "@/features/programs/actions";
+import { EpisodeImageLinks, EpisodePublications, EpisodeTextEditor, imageLabels } from "./episode-editor";
+import { EpisodeRecorder } from "./episode-recorder";
 import { uploadEpisodeAsset } from "./episode-upload";
 import type { EpisodeCalendarItem, EpisodeStage, PodcastProgram } from "./types";
 
@@ -33,10 +35,17 @@ export function CalendarWorkspace({ userName, programs: initialPrograms, episode
   const [episodes, setEpisodes] = useState(initialEpisodes);
   const [anchor, setAnchor] = useState(new Date());
   const [range, setRange] = useState("1m");
-  const [filter, setFilter] = useState("all");
+  const [programFilter, setProgramFilter] = useState("");
+  const [stageFilter, setStageFilter] = useState("");
+  const [topicFilter, setTopicFilter] = useState("");
+  const [search, setSearch] = useState("");
+  const [showSearch, setShowSearch] = useState(false);
+  const [view, setView] = useState<"calendar" | "board" | "list">("calendar");
   const [group, setGroup] = useState("none");
   const [activeEpisode, setActiveEpisode] = useState<EpisodeCalendarItem | null>(null);
-  const [modal, setModal] = useState<"program" | "episode" | null>(null);
+  const [modal, setModal] = useState<"program" | "programs" | "episode" | "batch" | null>(null);
+  const [programToEdit, setProgramToEdit] = useState<PodcastProgram>();
+  const [episodeProgramId, setEpisodeProgramId] = useState<string>();
   const [theme, setTheme] = useState("contrast-light");
   const [toast, setToast] = useState("");
   const [busy, startTransition] = useTransition();
@@ -45,6 +54,13 @@ export function CalendarWorkspace({ userName, programs: initialPrograms, episode
     const saved = window.localStorage.getItem("audia-theme");
     if (saved && ["contrast-light", "light", "dark", "contrast"].includes(saved)) startTransition(() => setTheme(saved));
   }, [startTransition]);
+
+  useEffect(() => {
+    startTransition(() => {
+      setPrograms(initialPrograms);
+      setEpisodes(initialEpisodes);
+    });
+  }, [initialPrograms, initialEpisodes, startTransition]);
 
   function cycleTheme() {
     const themes = ["contrast-light", "light", "dark", "contrast"];
@@ -63,7 +79,15 @@ export function CalendarWorkspace({ userName, programs: initialPrograms, episode
     return { start, end: endOfMonth(addMonths(start, count - 1)) };
   }, [anchor, range]);
 
-  const filteredEpisodes = episodes.filter((episode) => episode.date >= format(bounds.start, "yyyy-MM-dd") && episode.date <= format(bounds.end, "yyyy-MM-dd") && (filter === "all" || episode.stage === filter || episode.programId === filter));
+  const start = format(bounds.start, "yyyy-MM-dd");
+  const end = format(bounds.end, "yyyy-MM-dd");
+  const query = search.trim().toLocaleLowerCase("pt-BR");
+  const filteredEpisodes = episodes.filter((episode) => episode.date >= start && episode.date <= end
+    && (!programFilter || episode.programId === programFilter)
+    && (!stageFilter || episode.stage === stageFilter)
+    && (!topicFilter || episode.topicType === topicFilter)
+    && (!query || [episode.title, episode.programName, episode.topic].some((value) => value.toLocaleLowerCase("pt-BR").includes(query)))
+  ).sort((a, b) => a.date.localeCompare(b.date) || a.number - b.number);
   const days = useMemo(() => {
     if (range === "1m") {
       const first = startOfWeek(startOfMonth(anchor), { weekStartsOn: 0 });
@@ -83,14 +107,25 @@ export function CalendarWorkspace({ userName, programs: initialPrograms, episode
     setAnchor(dayStep ? addDays(anchor, dayStep * direction) : addMonths(anchor, monthStep * direction));
   }
 
-  function onCreateProgram(input: CreateProgramInput) {
+  function openNewProgram() {
+    setProgramToEdit(undefined);
+    setModal("program");
+  }
+
+  function onSaveProgram(input: CreateProgramInput) {
     startTransition(async () => {
-      const result = await createProgram(input);
-      if (!result.ok) { showToast(result.error); return; }
-      setPrograms([...programs, { ...input, id: result.data?.id ?? crypto.randomUUID(), blocks: input.blocks.map((block) => ({ ...block, id: crypto.randomUUID() })) }]);
-      setModal("episode");
-      showToast("Programa salvo. Vamos criar o primeiro episódio.");
-      router.refresh();
+      try {
+        const result = await saveProgram(input, programToEdit?.id);
+        if (!result.ok || !result.data) { showToast(result.ok ? "O Audia não retornou o programa." : result.error); return; }
+        const program = { ...input, ...result.data, blocks: input.blocks.map((block) => ({ ...block, id: crypto.randomUUID() })) };
+        setPrograms((all) => programToEdit ? all.map((item) => item.id === program.id ? program : item) : [...all, program]);
+        if (!programToEdit) setEpisodeProgramId(program.id);
+        setModal(programToEdit ? "programs" : "episode");
+        showToast(programToEdit ? "Programa atualizado." : "Programa salvo. Vamos criar o primeiro episódio.");
+        router.refresh();
+      } catch {
+        showToast("Não foi possível salvar o programa.");
+      }
     });
   }
 
@@ -113,7 +148,9 @@ export function CalendarWorkspace({ userName, programs: initialPrograms, episode
           topic: input.topicType === "album" ? `${input.band} — ${input.album}` : `Notícia: ${input.news}`,
           newsUrl: input.newsUrl || null,
           description: "",
-          pauta: "",
+          mentioned: "",
+          pauta: result.data.pauta,
+          publications: {},
           history: [{ stage: "pauta", enteredAt: new Date().toISOString(), completedAt: null }],
           assets: [],
         }]);
@@ -149,38 +186,136 @@ export function CalendarWorkspace({ userName, programs: initialPrograms, episode
   }, {});
 
   return <div className="app-shell" data-theme={theme}>
-    <aside className="sidebar"><Link href="/" className="brand-lockup"><span className="brand-mark">a</span><span>audia</span></Link><button className="workspace-switcher"><span className="workspace-avatar">{userName.slice(0,1).toUpperCase()}</span><span><b>{userName}</b><small>Workspace pessoal</small></span><ChevronRight size={15} /></button><p className="nav-caption">Workspace</p><nav className="main-nav"><Link className="active" href="/"><CalendarDays size={16} />Produção editorial</Link><button onClick={() => setModal("program")}><span className="nav-plus">＋</span>Programas</button></nav><div className="sidebar-bottom"><button className="theme-button" onClick={cycleTheme}><Sun size={15} /> Aparência <span>{theme === "contrast-light" ? "Contraste claro" : theme === "light" ? "Claro" : theme === "dark" ? "Escuro" : "Alto contraste"}</span>{theme === "dark" || theme === "contrast" ? <Moon size={14} /> : null}</button><Link href="/settings/integrations" className="settings-link"><Settings2 size={16} /> Configurações e integrações</Link><div className="profile-row"><span className="profile-avatar">{userName.slice(0,1).toUpperCase()}</span><span><b>{userName}</b><small>Produtor</small></span></div></div></aside>
-    <main className="main-panel"><header className="topline"><div className="breadcrumb">Workspace <span>/</span> <b>Produção editorial</b></div><div className="top-actions"><button className="icon-button" title="Busca" onClick={() => showToast("A busca estará disponível em uma próxima etapa.")}><Search size={16} /></button><button className="icon-button" title="Ajuda" onClick={() => showToast("Audia · planejamento de podcast")}><CircleHelp size={16} /></button></div></header>
-      <section className="page-heading"><div><p className="eyebrow">Seu estúdio, em um só lugar</p><h1>Produção editorial</h1><p>Planeje pautas, gravações, edições e publicações do seu podcast.</p></div><div className="heading-actions"><button className="button-secondary" onClick={() => setModal("program")}>＋ Programa</button><button className="button-primary" onClick={() => programs.length ? setModal("episode") : setModal("program")}><Plus size={16} />Adicionar episódio</button></div></section>
+    <aside className="sidebar"><Link href="/" className="brand-lockup"><span className="brand-mark">a</span><span>audia</span></Link><button className="workspace-switcher"><span className="workspace-avatar">{userName.slice(0,1).toUpperCase()}</span><span><b>{userName}</b><small>Workspace pessoal</small></span><ChevronRight size={15} /></button><p className="nav-caption">Workspace</p><nav className="main-nav"><Link className="active" href="/"><CalendarDays size={16} />Produção editorial</Link><button onClick={() => setModal("programs")}><span className="nav-plus">＋</span>Programas</button></nav><div className="sidebar-bottom"><button className="theme-button" onClick={cycleTheme}><Sun size={15} /> Aparência <span>{theme === "contrast-light" ? "Contraste claro" : theme === "light" ? "Claro" : theme === "dark" ? "Escuro" : "Alto contraste"}</span>{theme === "dark" || theme === "contrast" ? <Moon size={14} /> : null}</button><Link href="/settings/integrations" className="settings-link"><Settings2 size={16} /> Configurações e integrações</Link><div className="profile-row"><span className="profile-avatar">{userName.slice(0,1).toUpperCase()}</span><span><b>{userName}</b><small>Produtor</small></span></div></div></aside>
+    <main className="main-panel"><header className="topline"><div className="breadcrumb">Workspace <span>/</span> <b>Produção editorial</b></div><div className="top-actions"><button className="icon-button" title="Busca" onClick={() => setShowSearch(!showSearch)} aria-pressed={showSearch} aria-label="Buscar episódios"><Search size={16} /></button><button className="icon-button" title="Ajuda" onClick={() => showToast("Audia · planejamento de podcast")}><CircleHelp size={16} /></button></div></header>
+      <section className="page-heading"><div><p className="eyebrow">Seu estúdio, em um só lugar</p><h1>Produção editorial</h1><p>Planeje pautas, gravações, edições e publicações do seu podcast.</p></div><div className="heading-actions"><button className="button-secondary" onClick={() => setModal("programs")}>Programas</button><button className="button-primary" onClick={() => programs.length ? setModal("episode") : openNewProgram()}><Plus size={16} />Adicionar episódio</button></div></section>
       <div className="calendar-toolbar"><div className="range-switch">{[["3d","3 dias"],["1w","1 semana"],["2w","2 semanas"],["1m","Mês"],["3m","3 meses"],["6m","6 meses"],["1y","Ano"]].map(([id,label])=><button key={id} onClick={()=>setRange(id)} className={range===id?"selected":""}>{label}</button>)}</div><div className="date-nav"><button className="button-secondary" onClick={()=>setAnchor(new Date())}>Hoje</button><button className="icon-button" aria-label="Período anterior" onClick={()=>movePeriod(-1)}><ChevronLeft size={17}/></button><button className="icon-button" aria-label="Próximo período" onClick={()=>movePeriod(1)}><ChevronRight size={17}/></button></div></div>
-      <div className="calendar-tools"><div className="filter-controls"><label>Filtrar por<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">Todos</option><optgroup label="Etapa">{stageOrder.map(stage=><option key={stage} value={stage}>{stageLabels[stage]}</option>)}</optgroup><optgroup label="Podcast">{programs.map(program=><option key={program.id} value={program.id}>{program.name}</option>)}</optgroup></select></label><label>Agrupar por<select value={group} onChange={e=>setGroup(e.target.value)}><option value="none">Sem agrupamento</option><option value="stage">Etapa</option><option value="program">Podcast</option></select></label></div><span className="result-count">{filteredEpisodes.length} episódios</span></div>
-      {grouped && <div className="group-chips">{Object.entries(grouped).map(([key,count])=><span key={key}>{group==="stage"?stageLabels[key as EpisodeStage]:programs.find(p=>p.id===key)?.name} · {count}</span>)}</div>}
-      <section className="calendar-card"><header className="calendar-card-head"><h2>{title}</h2><span>{format(bounds.start,"d MMM",{locale:ptBR})} – {format(bounds.end,"d MMM yyyy",{locale:ptBR})}</span></header>
-        {range==="3m"||range==="6m"||range==="1y" ? <div className="mini-months">{Array.from({length:range==="3m"?3:range==="6m"?6:12},(_,index)=>addMonths(bounds.start,index)).map((date,index)=><MiniMonth key={index} date={date} episodes={episodes} onSelect={(day)=>{setAnchor(day);setRange("1m")}} />)}</div> : <><div className={`calendar-grid ${range!=="1m"?"compact-grid":""}`} style={{"--columns":range==="1m"?7:days.length} as React.CSSProperties}>{weekdayLabels.slice(0,range==="1m"?7:0).map(day=><div className="weekday" key={day}>{day}</div>)}{days.map((day,index)=>{const today=isSameDay(day,new Date()),isCurrent=range!=="1m"||day.getMonth()===anchor.getMonth(),items=filteredEpisodes.filter(episode=>episode.date===format(day,"yyyy-MM-dd"));return <div className={`calendar-day ${!isCurrent?"outside":""} ${today?"today":""}`} key={`${day.toISOString()}-${index}`}><span className="day-number">{format(day,"d")}</span>{items.map(episode=><button key={episode.id} className={`event-chip ${stageColors[episode.stage]}`} onClick={()=>setActiveEpisode(episode)}><b>{episode.title}</b><span>{episode.programName} · Ep. {String(episode.number).padStart(2,"0")}</span></button>)}</div>})}</div><div className="calendar-empty-note">{filteredEpisodes.length?`${filteredEpisodes.length} episódio(s) neste período.`:"Nenhum episódio programado neste período."}</div></>}
+      <div className="calendar-tools">
+        <div className="filter-controls">
+          <label>Programa<select value={programFilter} onChange={(event) => setProgramFilter(event.target.value)}>
+            <option value="">Todos</option>{programs.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}
+          </select></label>
+          <label>Etapa<select value={stageFilter} onChange={(event) => setStageFilter(event.target.value)}>
+            <option value="">Todas</option>{stageOrder.map((stage) => <option key={stage} value={stage}>{stageLabels[stage]}</option>)}
+          </select></label>
+          <label>Tema<select value={topicFilter} onChange={(event) => setTopicFilter(event.target.value)}>
+            <option value="">Todos</option><option value="album">Banda e álbum</option><option value="news">Notícia</option>
+          </select></label>
+          <label>Agrupar por<select value={group} onChange={(event) => setGroup(event.target.value)}>
+            <option value="none">Sem agrupamento</option><option value="stage">Etapa</option><option value="program">Programa</option>
+          </select></label>
+        </div>
+        <span className="result-count">{filteredEpisodes.length} episódios</span>
+      </div>
+      <div className="calendar-tools">
+        <div className="range-switch" aria-label="Visualização editorial">
+          {([["calendar", "Calendário"], ["board", "Fluxo"], ["list", "Lista"]] as const).map(([id, label]) =>
+            <button key={id} className={view === id ? "selected" : ""} aria-pressed={view === id} onClick={() => setView(id)}>{label}</button>
+          )}
+        </div>
+        {showSearch && <label className="episode-search">Buscar no período<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Título, tema ou programa" /></label>}
+        {programs.length > 0 && <button className="button-secondary" onClick={() => setModal("batch")}>Adicionar álbuns em lote</button>}
+      </div>
+      {grouped && view === "calendar" && <div className="group-chips">
+        {Object.entries(grouped).map(([key, count]) => <span key={key}>{group === "stage" ? stageLabels[key as EpisodeStage] : programs.find((program) => program.id === key)?.name} · {count}</span>)}
+      </div>}
+      <section className="calendar-card">
+        <header className="calendar-card-head">
+          <h2>{title}</h2><span>{format(bounds.start, "d MMM", { locale: ptBR })} – {format(bounds.end, "d MMM yyyy", { locale: ptBR })}</span>
+        </header>
+        {view === "calendar" && (["3m", "6m", "1y"].includes(range)
+          ? <div className="mini-months">
+            {Array.from({ length: range === "3m" ? 3 : range === "6m" ? 6 : 12 }, (_, index) => addMonths(bounds.start, index)).map((date, index) =>
+              <MiniMonth key={index} date={date} episodes={filteredEpisodes} onSelect={(day) => { setAnchor(day); setRange("1m"); }} />
+            )}
+          </div>
+          : <div className={`calendar-grid ${range !== "1m" ? "compact-grid" : ""}`} style={{ "--columns": range === "3d" ? 3 : 7 } as React.CSSProperties}>
+            {days.slice(0, range === "3d" ? 3 : 7).map((day) => <div className="weekday" key={day.toISOString()}>{weekdayLabels[getDay(day)]}</div>)}
+            {days.map((day) => {
+              const key = format(day, "yyyy-MM-dd");
+              const today = isSameDay(day, new Date());
+              const outside = range === "1m" && day.getMonth() !== anchor.getMonth();
+              return <div className={`calendar-day ${outside ? "outside" : ""} ${today ? "today" : ""}`} key={key}>
+                <span className="day-number">{format(day, "d")}</span>
+                {filteredEpisodes.filter((episode) => episode.date === key).map((episode) =>
+                  <EpisodeChip key={episode.id} episode={episode} onSelect={setActiveEpisode} />
+                )}
+              </div>;
+            })}
+          </div>)}
+        {view !== "calendar" && <EpisodeFlow view={view} group={group} programs={programs} episodes={filteredEpisodes} onSelect={setActiveEpisode} />}
+        {!filteredEpisodes.length && <p className="calendar-empty-note">Nenhum episódio encontrado neste período.</p>}
       </section>
-      {!programs.length && <section className="first-program-note"><div className="empty-icon"><CalendarDays size={20}/></div><div><strong>Comece criando um programa</strong><p>Defina a frequência e os blocos que estruturam as pautas dos seus episódios.</p></div><button className="button-secondary" onClick={()=>setModal("program")}>Criar programa <ChevronRight size={15}/></button></section>}
+      {!programs.length && <section className="first-program-note"><div className="empty-icon"><CalendarDays size={20}/></div><div><strong>Comece criando um programa</strong><p>Defina a frequência e os blocos que estruturam as pautas dos seus episódios.</p></div><button className="button-secondary" onClick={openNewProgram}>Criar programa <ChevronRight size={15}/></button></section>}
     </main>
-    {modal==="program"&&<ProgramDialog onClose={()=>setModal(null)} onSave={onCreateProgram} busy={busy}/>}
-    {modal==="episode"&&<EpisodeDialog programs={programs} onClose={()=>setModal(null)} onSave={onCreateEpisode} busy={busy}/>}
-    {activeEpisode&&<EpisodeDialogPanel episode={activeEpisode} onClose={()=>setActiveEpisode(null)} onComplete={()=>onCompleteStage(activeEpisode.id)} busy={busy} onAssetUploaded={(asset) => {
-      const episodeId = activeEpisode.id;
-      const addAsset = (episode: EpisodeCalendarItem) => episode.id === episodeId && !episode.assets.some((item) => item.id === asset.id)
-        ? { ...episode, assets: [...episode.assets, asset] }
-        : episode;
-      setEpisodes((all) => all.map(addAsset));
-      setActiveEpisode((open) => open ? addAsset(open) : open);
-    }} onGeneratePauta={()=>startTransition(async()=>{const result=await generateEpisodePauta(activeEpisode.id);if(!result.ok){showToast(result.error);return}if(!result.data)return;setActiveEpisode({...activeEpisode,pauta:result.data.pauta});showToast("Pauta gerada pelo OpenRouter.");router.refresh()})}/>}
+    {modal === "programs" && <Modal title="Programas" kicker="Produção editorial" onClose={() => setModal(null)}>
+      <div className="dialog-form">
+        {programs.map((program) => <button className="button-secondary" key={program.id} onClick={() => {
+          setProgramToEdit(program);
+          setModal("program");
+        }}>{program.name} <ChevronRight size={14} /></button>)}
+        <button className="button-primary" onClick={openNewProgram}>Criar programa</button>
+      </div>
+    </Modal>}
+    {modal === "program" && <ProgramDialog key={programToEdit?.id ?? "new"} program={programToEdit} onClose={() => setModal(null)} onSave={onSaveProgram} busy={busy} />}
+    {modal === "episode" && <EpisodeDialog programs={programs} initialProgramId={episodeProgramId} onClose={() => setModal(null)} onSave={onCreateEpisode} busy={busy} />}
+    {modal === "batch" && <AlbumBatchDialog programs={programs} onClose={() => setModal(null)} onSaved={(count, firstDate) => {
+      setAnchor(new Date(`${firstDate}T12:00:00`));
+      setRange("1m");
+      setModal(null);
+      showToast(`${count} ${count === 1 ? "episódio incluído" : "episódios incluídos"} na programação.`);
+      router.refresh();
+    }} />}
+    {activeEpisode && <EpisodeDialogPanel
+      key={activeEpisode.id}
+      episode={activeEpisode}
+      onClose={() => setActiveEpisode(null)}
+      onComplete={() => onCompleteStage(activeEpisode.id)}
+      busy={busy}
+      onChange={(update) => {
+        const episodeId = activeEpisode.id;
+        setEpisodes((all) => all.map((episode) => episode.id === episodeId ? update(episode) : episode));
+        setActiveEpisode((open) => open?.id === episodeId ? update(open) : open);
+      }}
+    />}
     <div className={`toast ${toast?"show":""}`} role="status">{toast}</div>
   </div>;
 }
 
-function ProgramDialog({onClose,onSave,busy}:{onClose:()=>void;onSave:(input:CreateProgramInput)=>void;busy:boolean}) {
-  const [name,setName]=useState("");
-  const [startDate,setStartDate]=useState(format(new Date(),"yyyy-MM-dd"));
-  const [weekdays,setWeekdays]=useState<number[]>([1,3]);
-  const [intro,setIntro]=useState("");
-  const [outro,setOutro]=useState("");
-  const [blocks,setBlocks]=useState<{title:string;prompt:string}[]>([]);
+function EpisodeChip({ episode, onSelect }: { episode: EpisodeCalendarItem; onSelect: (episode: EpisodeCalendarItem) => void }) {
+  return <button className={`event-chip ${stageColors[episode.stage]}`} onClick={() => onSelect(episode)}>
+    <b>{episode.title}</b>
+    <span>{episode.programName} · {format(new Date(`${episode.date}T12:00:00`), "dd/MM")} · {stageLabels[episode.stage]}</span>
+  </button>;
+}
+
+function EpisodeFlow({ view, group, programs, episodes, onSelect }: {
+  view: "board" | "list";
+  group: string;
+  programs: PodcastProgram[];
+  episodes: EpisodeCalendarItem[];
+  onSelect: (episode: EpisodeCalendarItem) => void;
+}) {
+  const groups = group === "program"
+    ? programs.map((program) => ({ id: program.id, label: program.name, episodes: episodes.filter((episode) => episode.programId === program.id) }))
+    : view === "board" || group === "stage"
+      ? stageOrder.map((stage) => ({ id: stage, label: stageLabels[stage], episodes: episodes.filter((episode) => episode.stage === stage) }))
+      : [{ id: "all", label: "", episodes }];
+  return <div className={view === "board" ? "episode-board" : "episode-list"}>
+    {groups.map((column) => <section key={column.id}>
+      {column.label && <h3>{column.label} <span>{column.episodes.length}</span></h3>}
+      {column.episodes.map((episode) => <EpisodeChip key={episode.id} episode={episode} onSelect={onSelect} />)}
+    </section>)}
+  </div>;
+}
+
+function ProgramDialog({program,onClose,onSave,busy}:{program?:PodcastProgram;onClose:()=>void;onSave:(input:CreateProgramInput)=>void;busy:boolean}) {
+  const [name,setName]=useState(program?.name ?? "");
+  const [startDate,setStartDate]=useState(program?.startDate ?? format(new Date(),"yyyy-MM-dd"));
+  const [weekdays,setWeekdays]=useState<number[]>(program?.weekdays ?? [1,3]);
+  const [intro,setIntro]=useState(program?.intro ?? "");
+  const [outro,setOutro]=useState(program?.outro ?? "");
+  const [blocks,setBlocks]=useState<{title:string;prompt:string}[]>(program?.blocks ?? []);
   const [error,setError]=useState("");
   const names=["Dom","Seg","Ter","Qua","Qui","Sex","Sáb"];
   function submit(event:React.FormEvent<HTMLFormElement>){
@@ -189,7 +324,7 @@ function ProgramDialog({onClose,onSave,busy}:{onClose:()=>void;onSave:(input:Cre
     if(blocks.some((block)=>Boolean(block.title.trim())!==Boolean(block.prompt.trim()))){setError("Preencha o título e o prompt de cada bloco.");return}
     onSave({name,startDate,weekdays,intro,outro,blocks:blocks.filter((block)=>block.title.trim()&&block.prompt.trim())});
   }
-  return <Modal title="Novo programa" kicker="Configuração do programa" onClose={onClose}><form className="dialog-form" onSubmit={submit}>
+  return <Modal title={program ? "Editar programa" : "Novo programa"} kicker="Configuração do programa" onClose={onClose}><form className="dialog-form" onSubmit={submit}>
     <label>Nome do programa<input value={name} onChange={e=>setName(e.target.value)} placeholder="Ex.: Som de Fundo" required maxLength={100}/></label>
     <label>Início da programação<input type="date" value={startDate} onChange={e=>setStartDate(e.target.value)} required/></label>
     <fieldset><legend>Frequência semanal</legend><div className="day-picker">{names.map((day,index)=><label key={day} className={weekdays.includes(index)?"picked":""}><input type="checkbox" checked={weekdays.includes(index)} onChange={()=>setWeekdays(weekdays.includes(index)?weekdays.filter(item=>item!==index):[...weekdays,index])}/>{day}</label>)}</div></fieldset>
@@ -197,18 +332,160 @@ function ProgramDialog({onClose,onSave,busy}:{onClose:()=>void;onSave:(input:Cre
     <label>Segway de encerramento<textarea value={outro} onChange={e=>setOutro(e.target.value)} rows={3} placeholder="Texto que encerra cada pauta…"/></label>
     <div className="blocks-heading"><strong>Blocos da pauta</strong><button type="button" className="button-secondary" disabled={blocks.length>=30} onClick={()=>setBlocks([...blocks,{title:"",prompt:""}])}>＋ Adicionar bloco</button></div>
     {blocks.map((block,index)=><fieldset className="program-block" key={index}><legend>Bloco {String(index+1).padStart(2,"0")}</legend><label>Nome do bloco<input value={block.title} onChange={event=>setBlocks(blocks.map((item,itemIndex)=>itemIndex===index?{...item,title:event.target.value}:item))} placeholder="Ex.: Contexto da notícia" maxLength={100}/></label><label>Prompt<textarea value={block.prompt} onChange={event=>setBlocks(blocks.map((item,itemIndex)=>itemIndex===index?{...item,prompt:event.target.value}:item))} rows={3} placeholder="Instrução para este bloco…" maxLength={5000}/></label><button type="button" className="quiet-button" onClick={()=>setBlocks(blocks.filter((_,itemIndex)=>itemIndex!==index))}>Remover bloco</button></fieldset>)}
-    {error&&<p className="form-error">{error}</p>}<div className="dialog-actions"><button type="button" className="button-secondary" onClick={onClose}>Cancelar</button><button className="button-primary" disabled={busy}>Salvar e criar episódio</button></div></form></Modal>;
+    {error&&<p className="form-error">{error}</p>}<div className="dialog-actions"><button type="button" className="button-secondary" onClick={onClose}>Cancelar</button><button className="button-primary" disabled={busy}>{program ? "Salvar alterações" : "Salvar e criar episódio"}</button></div></form></Modal>;
 }
 
-function EpisodeDialog({programs,onClose,onSave,busy}:{programs:PodcastProgram[];onClose:()=>void;onSave:(input:CreateEpisodeInput)=>void;busy:boolean}) {
-  const [programId,setProgramId]=useState(programs[0]?.id??"");const [topicType,setTopicType]=useState<"album"|"news">("album");const [band,setBand]=useState("");const [album,setAlbum]=useState("");const [news,setNews]=useState("");const [newsUrl,setNewsUrl]=useState("");const [productionDate,setProductionDate]=useState(()=>suggestProductionDate(programs[0]));
+function EpisodeDialog({programs,initialProgramId,onClose,onSave,busy}:{programs:PodcastProgram[];initialProgramId?:string;onClose:()=>void;onSave:(input:CreateEpisodeInput)=>void;busy:boolean}) {
+  const initialProgram = programs.find((program) => program.id === initialProgramId) ?? programs[0];
+  const [programId,setProgramId]=useState(initialProgram?.id??"");const [topicType,setTopicType]=useState<"album"|"news">("album");const [band,setBand]=useState("");const [album,setAlbum]=useState("");const [news,setNews]=useState("");const [newsUrl,setNewsUrl]=useState("");const [productionDate,setProductionDate]=useState(()=>suggestProductionDate(initialProgram));
   function submit(event:React.FormEvent<HTMLFormElement>){event.preventDefault();onSave({programId,topicType,band,album,news,newsUrl,productionDate})}
   return <Modal title="Adicionar episódio" kicker="Novo episódio" onClose={onClose}><form className="dialog-form" onSubmit={submit}><label>Programa<select value={programId} onChange={e=>{const id=e.target.value;setProgramId(id);setProductionDate(suggestProductionDate(programs.find(program=>program.id===id)))}} required>{programs.map(program=><option key={program.id} value={program.id}>{program.name}</option>)}</select></label><fieldset><legend>Tema do episódio</legend><div className="topic-toggle"><button type="button" className={topicType==="album"?"selected":""} onClick={()=>setTopicType("album")}>Banda e álbum</button><button type="button" className={topicType==="news"?"selected":""} onClick={()=>setTopicType("news")}>Notícia</button></div></fieldset>{topicType==="album"?<div className="form-grid"><label>Banda<input value={band} onChange={e=>setBand(e.target.value)} required placeholder="Nome da banda"/></label><label>Álbum<input value={album} onChange={e=>setAlbum(e.target.value)} required placeholder="Nome do álbum"/></label></div>:<><label>Assunto da notícia<input value={news} onChange={e=>setNews(e.target.value)} required placeholder="Assunto central do episódio"/></label><label>Link da notícia · opcional<input type="url" value={newsUrl} onChange={e=>setNewsUrl(e.target.value)} placeholder="https://…"/></label></>}<label>Data de produção<input type="date" value={productionDate} onChange={e=>setProductionDate(e.target.value)} required/></label><p className="dialog-hint">O título será gerado automaticamente seguindo a convenção do programa.</p><div className="dialog-actions"><button type="button" className="button-secondary" onClick={onClose}>Cancelar</button><button className="button-primary" disabled={busy}>Adicionar ao calendário</button></div></form></Modal>;
 }
 
-function EpisodeDialogPanel({episode,onClose,onComplete,busy,onGeneratePauta,onAssetUploaded}:{episode:EpisodeCalendarItem;onClose:()=>void;onComplete:()=>void;busy:boolean;onGeneratePauta:()=>void;onAssetUploaded:(asset:EpisodeCalendarItem["assets"][number])=>void}) {
-  const stageIndex=stageOrder.indexOf(episode.stage);const [tab,setTab]=useState("overview");const current=stageOrder[stageIndex]??"done";
-  return <Modal title={episode.title} kicker={`${episode.programName} · Episódio ${String(episode.number).padStart(2,"0")}`} onClose={onClose} wide><div className="detail-layout"><nav className="detail-nav">{[["overview","Visão geral"],["images","Imagens"],["editorial","Editorial e pauta"],["audio","Áudio"],["publication","Publicação"]].map(([id,label])=><button key={id} className={tab===id?"selected":""} onClick={()=>setTab(id)}>{label}<ChevronRight size={14}/></button>)}</nav><div className="detail-content">{tab==="overview"&&<><p className="eyebrow">Ciclo de produção</p><div className="stage-ruler">{stageOrder.slice(0,4).map((stage,index)=>{const history=episode.history.find(item=>item.stage===stage);const completed=Boolean(history?.completedAt)||index<stageIndex;return <div className={`ruler-step ${completed?"complete":""} ${index===stageIndex?"current":""}`} key={stage}><span>{completed?"✓":String(index+1).padStart(2,"0")}</span><b>{stageLabels[stage]}</b><small>{history?.completedAt?format(new Date(history.completedAt),"dd/MM/yyyy"):index===stageIndex?"Em andamento":"A iniciar"}</small></div>})}</div><div className="detail-summary"><div><small>Data de produção</small><b>{format(new Date(`${episode.date}T12:00:00`),"d 'de' MMMM 'de' yyyy",{locale:ptBR})}</b></div><div><small>Etapa atual</small><b>{stageLabels[current]}</b></div><div className="wide-summary"><small>Tema</small><b>{episode.topic}</b>{episode.newsUrl&&<a href={episode.newsUrl} target="_blank" rel="noreferrer">Abrir notícia de referência ↗</a>}</div></div>{stageIndex<4&&<button className="button-primary complete-stage" onClick={onComplete} disabled={busy}>Concluir {stageLabels[current]}</button>}</>}{tab==="images"&&<AssetUploadPanel episode={episode} kinds={["cover","description_logo","description_band","description_cover"]} onAssetUploaded={onAssetUploaded}/>}{tab==="editorial"&&<><p className="eyebrow">Editorial e pauta</p><div className="pauta-actions"><button className="button-primary" onClick={onGeneratePauta} disabled={busy}>Gerar pauta com IA</button></div><textarea className="pauta-text" value={episode.pauta} readOnly/><p className="dialog-hint">A geração usa o tema, os segways e os prompts deste programa. Notícias não são verificadas automaticamente.</p></>}{tab==="audio"&&<AssetUploadPanel episode={episode} kinds={["raw_audio","final_audio"]} onAssetUploaded={onAssetUploaded}/>}{tab==="publication"&&<div className="empty-detail"><strong>Publicação</strong><p>Os destinos e links de publicação serão configurados em uma próxima etapa.</p></div>}</div></div></Modal>;
+function AlbumBatchDialog({ programs, onClose, onSaved }: {
+  programs: PodcastProgram[];
+  onClose: () => void;
+  onSaved: (count: number, firstDate: string) => void;
+}) {
+  const [programId, setProgramId] = useState(programs[0]?.id ?? "");
+  const [date, setDate] = useState(() => suggestProductionDate(programs[0]));
+  const [rows, setRows] = useState("");
+  const [error, setError] = useState("");
+  const [pending, startTransition] = useTransition();
+
+  function save(event: React.FormEvent) {
+    event.preventDefault();
+    const albums: { band: string; album: string; coverUrl?: string }[] = [];
+    const lines = rows.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    for (const [index, line] of lines.entries()) {
+      const [band, album, coverUrl, ...extra] = line.split(/[\t|]/).map((part) => part.trim());
+      if (!band || !album || extra.length) {
+        setError(`Revise a linha ${index + 1}. Informe banda, álbum e, se houver, link da capa.`);
+        return;
+      }
+      albums.push({ band, album, coverUrl });
+    }
+    startTransition(async () => {
+      setError("");
+      try {
+        const result = await createAlbumBatch({ programId, startDate: date, albums });
+        if (!result.ok || !result.data) {
+          setError(result.ok ? "O Audia não retornou o agendamento." : result.error);
+          return;
+        }
+        onSaved(result.data.count, result.data.firstDate);
+      } catch {
+        setError("Não foi possível agendar os álbuns. Tente novamente.");
+      }
+    });
+  }
+
+  return <Modal title="Adicionar álbuns em lote" kicker="Produção editorial" onClose={() => { if (!pending) onClose(); }}>
+    <form className="dialog-form" onSubmit={save}>
+      <label>Programa<select value={programId} disabled={pending} onChange={(event) => {
+        setProgramId(event.target.value);
+        setDate(suggestProductionDate(programs.find((program) => program.id === event.target.value)));
+      }} required>
+        {programs.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}
+      </select></label>
+      <label>Início do agendamento<input type="date" required value={date} disabled={pending} onChange={(event) => setDate(event.target.value)} /></label>
+      <label>Álbuns<textarea rows={8} required value={rows} disabled={pending} onChange={(event) => setRows(event.target.value)}
+        placeholder="Banda | Álbum | Link da capa" aria-describedby="batch-format" />
+      </label>
+      <p id="batch-format" className="dialog-hint">Um álbum por linha. Separe banda, álbum e link opcional com uma barra vertical (|) ou cole três colunas de uma planilha. O agendamento pula os dias ocupados do programa.</p>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <div className="dialog-actions">
+        <button type="button" className="button-secondary" onClick={onClose} disabled={pending}>Cancelar</button>
+        <button className="button-primary" disabled={pending}>Agendar álbuns</button>
+      </div>
+    </form>
+  </Modal>;
+}
+
+function EpisodeDialogPanel({ episode, onClose, onComplete, busy, onChange }: {
+  episode: EpisodeCalendarItem;
+  onClose: () => void;
+  onComplete: () => void;
+  busy: boolean;
+  onChange: (update: (current: EpisodeCalendarItem) => EpisodeCalendarItem) => void;
+}) {
+  const [tab, setTab] = useState("overview");
+  const [overviewField, setOverviewField] = useState<"description" | "mentioned">("description");
+  const stageIndex = stageOrder.indexOf(episode.stage);
+  const currentStage = stageOrder[stageIndex] ?? "done";
+  const tabs = [
+    ["overview", "Visão geral"],
+    ["images", "Imagens"],
+    ["editorial", "Editorial e pauta"],
+    ["audio", "Áudio"],
+    ["publication", "Publicação"],
+  ];
+  function editText(field: EditorialField, text: string) {
+    onChange((current) => ({ ...current, [field]: text }));
+  }
+  function addAsset(asset: EpisodeCalendarItem["assets"][number]) {
+    onChange((current) => current.assets.some((item) => item.id === asset.id)
+      ? current
+      : { ...current, assets: [...current.assets, asset] });
+  }
+
+  return <Modal title={episode.title} kicker={`${episode.programName} · Episódio ${String(episode.number).padStart(2, "0")}`} onClose={onClose} wide>
+    <div className="detail-layout">
+      <nav className="detail-nav" aria-label="Seções do episódio">
+        {tabs.map(([id, label]) => <button key={id} aria-pressed={tab === id} className={tab === id ? "selected" : ""} onClick={() => setTab(id)}>
+          {label}<ChevronRight size={14} />
+        </button>)}
+      </nav>
+      <div className="detail-content">
+        {tab === "overview" && <>
+          <p className="eyebrow">Ciclo de produção</p>
+          <div className="stage-ruler">
+            {stageOrder.slice(0, 4).map((stage, index) => {
+              const history = episode.history.find((item) => item.stage === stage);
+              const completed = Boolean(history?.completedAt) || index < stageIndex;
+              return <div key={stage} className={`ruler-step ${completed ? "complete" : ""} ${index === stageIndex ? "current" : ""}`}>
+                <span>{completed ? "✓" : String(index + 1).padStart(2, "0")}</span>
+                <b>{stageLabels[stage]}</b>
+                <small>{history?.completedAt ? format(new Date(history.completedAt), "dd/MM/yyyy") : index === stageIndex ? "Em andamento" : "A iniciar"}</small>
+              </div>;
+            })}
+          </div>
+          <div className="detail-summary">
+            <div><small>Data de produção</small><b>{format(new Date(`${episode.date}T12:00:00`), "d 'de' MMMM 'de' yyyy", { locale: ptBR })}</b></div>
+            <div><small>Etapa atual</small><b>{stageLabels[currentStage]}</b></div>
+            <div className="wide-summary">
+              <small>Tema</small><b>{episode.topic}</b>
+              {episode.newsUrl && <a href={episode.newsUrl} target="_blank" rel="noreferrer">Abrir notícia de referência ↗</a>}
+            </div>
+          </div>
+          {stageIndex < 4 && <button className="button-primary complete-stage" onClick={onComplete} disabled={busy}>Concluir {stageLabels[currentStage]}</button>}
+          <div className="episode-editor">
+            <div className="topic-toggle">
+              <button type="button" className={overviewField === "description" ? "selected" : ""} aria-pressed={overviewField === "description"} onClick={() => setOverviewField("description")}>Descrição</button>
+              <button type="button" className={overviewField === "mentioned" ? "selected" : ""} aria-pressed={overviewField === "mentioned"} onClick={() => setOverviewField("mentioned")}>Mencionados no episódio</button>
+            </div>
+            <div hidden={overviewField !== "description"}><EpisodeTextEditor episode={episode} field="description" onChange={editText} /></div>
+            <div hidden={overviewField !== "mentioned"}><EpisodeTextEditor episode={episode} field="mentioned" onChange={editText} /></div>
+          </div>
+        </>}
+        {tab === "images" && <>
+          <AssetUploadPanel episode={episode} kinds={["cover", "description_logo", "description_band", "description_cover"]} onAssetUploaded={addAsset} />
+          <EpisodeImageLinks episode={episode} onUpdate={(asset) => onChange((current) => {
+            const kept = current.assets.filter((item) => !item.publicUrl || item.kind !== asset.kind);
+            return { ...current, assets: asset.url ? [...kept, { id: asset.id, kind: asset.kind, publicUrl: asset.url, altText: "" }] : kept };
+          })} />
+        </>}
+        {tab === "editorial" && <EpisodeTextEditor episode={episode} field="pauta" onChange={editText} />}
+        <div hidden={tab !== "audio"}>
+          <AssetUploadPanel episode={episode} kinds={["raw_audio", "final_audio"]} onAssetUploaded={addAsset} />
+          <EpisodeRecorder episodeId={episode.id} onSave={addAsset} />
+        </div>
+        {tab === "publication" && <EpisodePublications episode={episode} onChange={(platform, url) => {
+          onChange((current) => ({ ...current, publications: { ...current.publications, [platform]: url } }));
+        }} />}
+      </div>
+    </div>
+  </Modal>;
 }
 
 function AssetUploadPanel({ episode, kinds, onAssetUploaded }: {
@@ -220,8 +497,7 @@ function AssetUploadPanel({ episode, kinds, onAssetUploaded }: {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const labels: Record<string, string> = {
-    cover: "Capa do episódio", description_logo: "Logo", description_band: "Imagem da banda",
-    description_cover: "Capa para a descrição", raw_audio: "Áudio bruto", final_audio: "Áudio final",
+    ...imageLabels, raw_audio: "Áudio bruto", final_audio: "Áudio final",
   };
 
   async function upload(file: File, kind: string) {
@@ -242,7 +518,7 @@ function AssetUploadPanel({ episode, kinds, onAssetUploaded }: {
 
   return <div className="asset-upload-panel">
     {kinds.map((kind) => {
-      const assets = episode.assets.filter((asset) => asset.kind === kind);
+      const assets = episode.assets.filter((asset) => asset.kind === kind && !asset.publicUrl);
       return <div key={kind}>
         <label className="asset-input">
           <span><b>{labels[kind]}</b><small>{assets.length} arquivo(s) salvo(s)</small></span>

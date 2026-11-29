@@ -5,7 +5,7 @@ import { CalendarWorkspace } from "@/features/editorial-calendar/calendar-worksp
 import { SetupNotice } from "@/features/auth/setup-notice";
 import { auth, authSetupIssues } from "@/server/auth";
 import { db } from "@/server/db";
-import { episodeAssets, episodeStageHistory, episodes, programs, programBlocks } from "@/server/db/schema";
+import { episodeAssets, episodePublications, episodeStageHistory, episodes, programs, programBlocks } from "@/server/db/schema";
 
 export const dynamic = "force-dynamic";
 
@@ -22,10 +22,11 @@ export default async function HomePage() {
     db.select().from(programs).where(eq(programs.ownerId, ownerId)).orderBy(asc(programs.name)),
     db.select().from(episodes).where(eq(episodes.ownerId, ownerId)).orderBy(asc(episodes.productionDate)),
   ]);
-  const [blocks, history, assets] = await Promise.all([
+  const [blocks, history, assets, publications] = await Promise.all([
     programRows.length ? db.select().from(programBlocks).where(inArray(programBlocks.programId, programRows.map((program) => program.id))) : Promise.resolve([]),
     episodeRows.length ? db.select().from(episodeStageHistory).where(inArray(episodeStageHistory.episodeId, episodeRows.map((episode) => episode.id))) : Promise.resolve([]),
     episodeRows.length ? db.select().from(episodeAssets).where(inArray(episodeAssets.episodeId, episodeRows.map((episode) => episode.id))) : Promise.resolve([]),
+    episodeRows.length ? db.select().from(episodePublications).where(inArray(episodePublications.episodeId, episodeRows.map((episode) => episode.id))) : Promise.resolve([]),
   ]);
 
   return <CalendarWorkspace
@@ -53,12 +54,20 @@ export default async function HomePage() {
       topic: episode.topicType === "news" ? episode.news ?? "" : [episode.band, episode.album].filter(Boolean).join(" — "),
       newsUrl: episode.newsUrl,
       description: episode.descriptionHtml,
+      mentioned: episode.mentionedHtml,
       pauta: episode.pautaDocument,
+      publications: Object.fromEntries(publications.filter((item) => item.episodeId === episode.id && item.url)
+        .map((item) => [item.platform, item.url!])),
       history: history.filter((item) => item.episodeId === episode.id)
         .sort((a, b) => a.position - b.position)
         .map((item) => ({ stage: item.stage, enteredAt: item.enteredAt?.toISOString() ?? null, completedAt: item.completedAt?.toISOString() ?? null })),
       assets: assets.filter((asset) => asset.episodeId === episode.id)
-        .map((asset) => ({ id: asset.id, kind: asset.kind, altText: asset.altText })),
+        .map((asset) => ({
+          id: asset.id,
+          kind: asset.kind,
+          altText: asset.altText,
+          ...(!asset.storageKey && /^https?:\/\//i.test(asset.url) ? { publicUrl: asset.url } : {}),
+        })),
     }))}
   />;
 }

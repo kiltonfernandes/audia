@@ -110,6 +110,16 @@ Create a [Box server app using Client Credentials Grant](https://developer.box.c
 
 Keep the API key server-side. The first AI action generates an episode pauta from the selected theme, the program's opening/closing segways, and its block prompts. It does not automatically browse or verify news links. Set `OPENROUTER_MODEL` to a model available to your OpenRouter account.
 
+### Snakepit workflows in Audia
+
+| Workflow | Current coverage |
+| --- | --- |
+| Editorial planning | Calendar, list and stage board, combined filters, search, program settings, and batch scheduling for albums. |
+| Episode workspace | Editable pauta, description and mentions, AI drafts, formatted preview and HTML export, four image slots, and manual publication links. |
+| Recording | Microphone recording, local recovery, preview, download and attachment as raw episode audio. |
+
+The source repository also implements audio processing in Rivaldo, background editorial processing, queue overrides and conflict handling, guided research and cover generation, a BGM library, weekly summaries, and operational audit and settings. Those workflows are still pending in Audia.
+
 ## MCP
 
 Audia exposes `POST /api/mcp` as a stateless Streamable HTTP MCP server. Sign in to Audia, open **Configurações e integrações**, create a named connection key, then configure your MCP client with the endpoint and the generated bearer token. The secret is shown once; only its SHA-256 hash is stored, and each key can be revoked.
@@ -129,6 +139,13 @@ The self-contained design iterations remain under [`prototypes/`](prototypes/). 
 ## Change log
 
 Add each meaningful change at the top of this log, in release-note style, with its date and a concise summary.
+
+### 2026-11-29 — Editorial workspace and recording
+
+- Added the stage board, episode list, search and combined filters, and stacked the two-week calendar.
+- Added album scheduling in batches while respecting the program's cadence and existing dates.
+- Added editable editorial text, draft generation, image links and HTML export, plus publication links.
+- Added program editing and browser recording with local recovery and attachment as raw audio.
 
 ### 2026-11-29 — Snakepit Producer Room schema
 

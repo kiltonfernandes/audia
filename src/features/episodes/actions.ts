@@ -1,11 +1,10 @@
 "use server";
 
 import { and, asc, eq, max } from "drizzle-orm";
-import { headers } from "next/headers";
 import { z } from "zod";
-import { auth } from "@/server/auth";
+import { getCurrentUserId } from "@/server/auth/session";
 import { db } from "@/server/db";
-import { episodeStageHistory, episodes, programBlocks, programs } from "@/server/db/schema";
+import { episodeAssets, episodeStageHistory, episodes, programBlocks, programs } from "@/server/db/schema";
 import type { ActionResult } from "@/features/programs/actions";
 
 const episodeInput = z.object({
@@ -20,13 +19,56 @@ const episodeInput = z.object({
 
 export type CreateEpisodeInput = z.infer<typeof episodeInput>;
 
-async function currentUserId() {
-  if (!auth) return null;
-  const session = await auth.api.getSession({ headers: await headers() });
-  return session?.user.id ?? null;
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type ScheduledTopic = Omit<CreateEpisodeInput, "programId"> & { coverUrl?: string };
+type CreatedEpisode = { id: string; title: string; number: number; pauta: string };
+
+async function insertEpisodes(tx: Transaction, program: typeof programs.$inferSelect, topics: ScheduledTopic[]) {
+  const [number] = await tx.select({ last: max(episodes.episodeNumber) }).from(episodes).where(eq(episodes.programId, program.id));
+  const blocks = await tx.select().from(programBlocks).where(eq(programBlocks.programId, program.id)).orderBy(asc(programBlocks.position));
+  const now = new Date();
+  const rows = topics.map((input, index) => {
+    const episodeNumber = (number?.last ?? 0) + index + 1;
+    const theme = input.topicType === "album" ? `${input.band} — ${input.album}` : `Notícia: ${input.news}`;
+    const title = `${program.name} · Ep. ${String(episodeNumber).padStart(2, "0")} — ${theme}`;
+    const pautaDocument = [
+      `# ${title}`,
+      `Tema: ${theme}`,
+      "",
+      ...(program.intro ? ["## Segway de abertura", program.intro, ""] : []),
+      ...blocks.flatMap((block, position) => [`## ${String(position + 1).padStart(2, "0")} · ${block.title}`, block.prompt, ""]),
+      ...(program.outro ? ["## Segway de encerramento", program.outro] : []),
+    ].join("\n");
+    return {
+      id: crypto.randomUUID(),
+      ownerId: program.ownerId,
+      programId: program.id,
+      episodeNumber,
+      topicType: input.topicType,
+      band: input.topicType === "album" ? input.band : null,
+      album: input.topicType === "album" ? input.album : null,
+      news: input.topicType === "news" ? input.news : null,
+      newsUrl: input.topicType === "news" ? input.newsUrl || null : null,
+      productionDate: input.productionDate,
+      title,
+      pautaDocument,
+      createdAt: now,
+      updatedAt: now,
+    };
+  });
+  await tx.insert(episodes).values(rows);
+  await tx.insert(episodeStageHistory).values(rows.map((row) => ({
+    id: crypto.randomUUID(), episodeId: row.id, stage: "pauta" as const, position: 0, enteredAt: now,
+  })));
+  const covers = rows.flatMap((row, index) => {
+    const url = topics[index].coverUrl;
+    return url ? [{ id: crypto.randomUUID(), episodeId: row.id, kind: "cover" as const, url, createdAt: now, updatedAt: now }] : [];
+  });
+  if (covers.length) await tx.insert(episodeAssets).values(covers);
+  return rows;
 }
 
-export async function createEpisode(raw: CreateEpisodeInput): Promise<ActionResult<{ id: string; title: string; number: number }>> {
+export async function createEpisode(raw: CreateEpisodeInput): Promise<ActionResult<CreatedEpisode>> {
   const parsed = episodeInput.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "Confira os dados do episódio." };
   const input = parsed.data;
@@ -37,63 +79,66 @@ export async function createEpisode(raw: CreateEpisodeInput): Promise<ActionResu
     return { ok: false, error: "Informe o assunto da notícia para montar a pauta." };
   }
 
-  const ownerId = await currentUserId();
+  const ownerId = await getCurrentUserId();
   if (!ownerId) return { ok: false, error: "Sua sessão expirou. Entre novamente." };
-  const [program] = await db.select().from(programs).where(and(eq(programs.id, input.programId), eq(programs.ownerId, ownerId))).limit(1);
-  if (!program) return { ok: false, error: "O programa selecionado não está disponível." };
-  const weekday = new Date(`${input.productionDate}T12:00:00Z`).getUTCDay();
-  if (input.productionDate < program.startDate || !program.weekdays.includes(weekday)) {
-    return { ok: false, error: "Escolha uma data posterior ao início e dentro da frequência do programa." };
-  }
+  return db.transaction(async (tx) => {
+    const [program] = await tx.select().from(programs).where(and(eq(programs.id, input.programId), eq(programs.ownerId, ownerId))).limit(1);
+    if (!program) return { ok: false, error: "O programa selecionado não está disponível." };
+    const weekday = new Date(`${input.productionDate}T12:00:00Z`).getUTCDay();
+    if (input.productionDate < program.startDate || !program.weekdays.includes(weekday)) {
+      return { ok: false, error: "Escolha uma data a partir do início e dentro da frequência do programa." };
+    }
+    const [row] = await insertEpisodes(tx, program, [input]);
+    return { ok: true, data: { id: row.id, title: row.title, number: row.episodeNumber, pauta: row.pautaDocument } };
+  });
+}
 
-  const [numberResult] = await db.select({ last: max(episodes.episodeNumber) }).from(episodes).where(eq(episodes.programId, program.id));
-  const episodeNumber = (numberResult?.last ?? 0) + 1;
-  const theme = input.topicType === "album" ? `${input.band} — ${input.album}` : `Notícia: ${input.news}`;
-  const title = `${program.name} · Ep. ${String(episodeNumber).padStart(2, "0")} — ${theme}`;
-  const blocks = await db.select().from(programBlocks).where(eq(programBlocks.programId, program.id)).orderBy(asc(programBlocks.position));
-  const pauta = [
-    `# ${title}`,
-    `Tema: ${theme}`,
-    "",
-    ...(program.intro ? ["## Segway de abertura", program.intro, ""] : []),
-    ...blocks.flatMap((block, index) => [`## ${String(index + 1).padStart(2, "0")} · ${block.title}`, block.prompt, ""]),
-    ...(program.outro ? ["## Segway de encerramento", program.outro] : []),
-  ].join("\n");
-  const now = new Date();
-  const id = crypto.randomUUID();
-  await db.insert(episodes).values({
-    id,
-    ownerId,
-    programId: program.id,
-    episodeNumber,
-    topicType: input.topicType,
-    band: input.topicType === "album" ? input.band : null,
-    album: input.topicType === "album" ? input.album : null,
-    news: input.topicType === "news" ? input.news : null,
-    newsUrl: input.topicType === "news" ? input.newsUrl || null : null,
-    title,
-    productionDate: input.productionDate,
-    currentStage: "pauta",
-    pautaDocument: pauta,
-    createdAt: now,
-    updatedAt: now,
+const batchInput = z.object({
+  programId: z.uuid(),
+  startDate: z.iso.date(),
+  albums: z.array(z.object({
+    band: z.string().trim().min(1).max(200),
+    album: z.string().trim().min(1).max(200),
+    coverUrl: z.union([z.literal(""), z.url({ protocol: /^https?$/ }).max(2000)]).optional(),
+  })).min(1).max(50),
+});
+
+export async function createAlbumBatch(raw: z.infer<typeof batchInput>): Promise<ActionResult<{ count: number; firstDate: string }>> {
+  const parsed = batchInput.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: "Confira as bandas, os álbuns e os links de capa. O limite é de 50 por vez." };
+  const ownerId = await getCurrentUserId();
+  if (!ownerId) return { ok: false, error: "Sua sessão expirou. Entre novamente." };
+
+  const { programId, startDate, albums } = parsed.data;
+  return db.transaction(async (tx) => {
+    const [program] = await tx.select().from(programs).where(and(eq(programs.id, programId), eq(programs.ownerId, ownerId))).limit(1);
+    if (!program?.weekdays.length) return { ok: false, error: "Selecione um programa com frequência semanal." };
+    const scheduled = await tx.select({ date: episodes.productionDate }).from(episodes).where(eq(episodes.programId, programId));
+    const taken = new Set(scheduled.map((item) => item.date));
+    const weekdays = new Set(program.weekdays);
+    const date = new Date(`${startDate > program.startDate ? startDate : program.startDate}T12:00:00Z`);
+    const topics: ScheduledTopic[] = [];
+    for (const album of albums) {
+      while (true) {
+        if (date.getUTCFullYear() > 9999) return { ok: false, error: "Escolha uma data inicial mais próxima." };
+        const day = date.toISOString().slice(0, 10);
+        const weekday = date.getUTCDay();
+        date.setUTCDate(date.getUTCDate() + 1);
+        if (!weekdays.has(weekday) || taken.has(day)) continue;
+        topics.push({ ...album, productionDate: day, topicType: "album", news: "", newsUrl: "" });
+        break;
+      }
+    }
+    const rows = await insertEpisodes(tx, program, topics);
+    return { ok: true, data: { count: rows.length, firstDate: rows[0].productionDate } };
   });
-  await db.insert(episodeStageHistory).values({
-    id: crypto.randomUUID(),
-    episodeId: id,
-    stage: "pauta",
-    position: 0,
-    enteredAt: now,
-    completedAt: null,
-  });
-  return { ok: true, data: { id, title, number: episodeNumber } };
 }
 
 const stageOrder = ["pauta", "recording", "editing", "publication", "done"] as const;
 
 export async function completeCurrentStage(episodeId: string): Promise<ActionResult<{ nextStage: string }>> {
   if (!z.string().uuid().safeParse(episodeId).success) return { ok: false, error: "Episódio inválido." };
-  const ownerId = await currentUserId();
+  const ownerId = await getCurrentUserId();
   if (!ownerId) return { ok: false, error: "Sua sessão expirou. Entre novamente." };
   const [episode] = await db.select().from(episodes).where(and(eq(episodes.id, episodeId), eq(episodes.ownerId, ownerId))).limit(1);
   if (!episode) return { ok: false, error: "Episódio não encontrado." };

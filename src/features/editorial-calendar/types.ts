@@ -21,7 +21,9 @@ export type EpisodeCalendarItem = {
   topic: string;
   newsUrl: string | null;
   description: string;
+  mentioned: string;
   pauta: string;
+  publications: Record<string, string>;
   history: { stage: string; enteredAt: string | null; completedAt: string | null }[];
-  assets: { id: string; kind: string; altText: string }[];
+  assets: { id: string; kind: string; altText: string; publicUrl?: string }[];
 };

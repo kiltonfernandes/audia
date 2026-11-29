@@ -1,8 +1,8 @@
 "use server";
 
-import { headers } from "next/headers";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import { auth } from "@/server/auth";
+import { getCurrentUserId } from "@/server/auth/session";
 import { db } from "@/server/db";
 import { programBlocks, programs } from "@/server/db/schema";
 
@@ -18,42 +18,31 @@ const programInput = z.object({
 export type CreateProgramInput = z.infer<typeof programInput>;
 export type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string };
 
-async function currentUserId() {
-  if (!auth) return null;
-  const session = await auth.api.getSession({ headers: await headers() });
-  return session?.user.id ?? null;
-}
-
-export async function createProgram(raw: CreateProgramInput): Promise<ActionResult<{ id: string; name: string }>> {
+export async function saveProgram(raw: CreateProgramInput, programId?: string): Promise<ActionResult<{ id: string; name: string }>> {
   const parsed = programInput.safeParse(raw);
-  if (!parsed.success) return { ok: false, error: "Confira o nome, a frequência e os blocos do programa." };
-  const ownerId = await currentUserId();
+  if (!parsed.success || (programId !== undefined && !z.uuid().safeParse(programId).success)) {
+    return { ok: false, error: "Confira o programa, a frequência e os blocos da pauta." };
+  }
+  const ownerId = await getCurrentUserId();
   if (!ownerId) return { ok: false, error: "Sua sessão expirou. Entre novamente." };
 
   const now = new Date();
-  const id = crypto.randomUUID();
-  const [program] = await db.insert(programs).values({
-    id,
-    ownerId,
-    name: parsed.data.name,
-    startDate: parsed.data.startDate,
-    weekdays: [...new Set(parsed.data.weekdays)].sort((a, b) => a - b),
-    intro: parsed.data.intro,
-    outro: parsed.data.outro,
-    createdAt: now,
-    updatedAt: now,
-  }).returning({ id: programs.id, name: programs.name });
+  const id = programId ?? crypto.randomUUID();
+  const { blocks, weekdays, ...details } = parsed.data;
+  const values = { ...details, weekdays: [...new Set(weekdays)].sort((a, b) => a - b), updatedAt: now };
 
-  if (parsed.data.blocks.length) {
-    await db.insert(programBlocks).values(parsed.data.blocks.map((block, position) => ({
-      id: crypto.randomUUID(),
-      programId: id,
-      position,
-      title: block.title,
-      prompt: block.prompt,
-      createdAt: now,
-      updatedAt: now,
+  return db.transaction(async (tx) => {
+    if (programId) {
+      const [updated] = await tx.update(programs).set(values)
+        .where(and(eq(programs.id, id), eq(programs.ownerId, ownerId))).returning({ id: programs.id });
+      if (!updated) return { ok: false, error: "Programa não encontrado." };
+      await tx.delete(programBlocks).where(eq(programBlocks.programId, id));
+    } else {
+      await tx.insert(programs).values({ ...values, id, ownerId, createdAt: now });
+    }
+    if (blocks.length) await tx.insert(programBlocks).values(blocks.map((block, position) => ({
+      ...block, id: crypto.randomUUID(), programId: id, position, createdAt: now, updatedAt: now,
     })));
-  }
-  return { ok: true, data: program };
+    return { ok: true, data: { id, name: values.name } };
+  });
 }
