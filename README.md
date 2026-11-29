@@ -1,0 +1,42 @@
+# Audia
+
+Audia is a web app for supporting the production, recording, and publishing of podcasts. Its interface and workflows will be designed around the needs of the podcast creator.
+
+## Product direction
+
+- Build a clean, minimal dashboard that keeps the current work easy to understand.
+- Offer light, dark, and high-contrast appearance modes, selectable from Settings.
+- Choose technologies based on the needs of each part of the app. Use Rust where it is a good fit, such as performance-sensitive processing; choose a suitable web language and framework for the interface and application flow.
+- Keep the interface and its design distinct. Other repositories may provide context for future integrations, but their code and files do not belong in Audia unless explicitly requested.
+
+## Change log
+
+Record each meaningful project change here in release-note style. Add new entries at the top so the latest update is always first. Use the date of the change and summarize what changed for the project.
+
+### 2026-11-29 — v1.3 program and episode flow
+
+- Added `v1.3.html` with an “Adicionar episódio” flow that starts from a program picker and an empty state for new users.
+- Added program setup for a name, start date, weekly publishing days, free-text opening and closing segways, and named pauta blocks with individual prompts.
+- Added episode scheduling that suggests the next allowed weekday, validates the program cadence, previews the pauta structure, and adds the episode to the calendar.
+- Program settings and created episodes persist in the browser's local storage for this prototype.
+
+### 2026-11-29 — Production editorial calendar refinements
+
+- Renamed the standalone prototype to `v1.2.html` and the main screen to “Produção editorial”.
+- Refined the interface typography and added a light high-contrast theme alongside dark high contrast.
+- Changed the two-week view to stack one week above the next.
+- Added episode filters for stage, status, and podcast, plus grouping by stage, status, or podcast.
+- Renamed the primary action to “Adicionar episódio”.
+
+### 2026-11-29 — Self-contained calendar prototype
+
+- Added `v1.2.html`, a standalone interactive calendar concept for podcast production.
+- Added selectable views for 3 days, 1 week, 2 weeks, 1 month, 3 months, 6 months, and 1 year, with previous, next, and today navigation.
+- Added sample episode milestones for pauta, recording, editing, and publication, plus appearance-mode cycling in Settings.
+
+### 2026-11-29 — Initial product and design direction
+
+- Defined Audia as a web app supporting podcast production, recording, and publishing.
+- Chose a clean, minimal dashboard as the starting design direction.
+- Established light, dark, and high-contrast modes, selectable in Settings.
+- Agreed to choose technologies by task, using Rust when it is a suitable fit.
