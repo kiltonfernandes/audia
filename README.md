@@ -8,7 +8,7 @@ Audia is a podcast production workspace for planning, recording, editing, and pu
 - Support 3-day, 1-week, 2-week, month, 3-month, 6-month, and year views.
 - Provide light, dark, high-contrast light, and high-contrast dark appearance modes. High-contrast light is the default.
 - Track each episode through pauta, recording, editing, and publication, with dates when stages are completed.
-- Keep the app visually distinct. Other repositories can inform future product decisions, but their code and files are not copied into Audia.
+- Keep the Audia interface and adapt the Snakepit Producer Room workflows to it.
 - Use TypeScript for the web product and Rust only when a performance-sensitive audio-processing component benefits from it.
 
 ## Architecture
@@ -90,6 +90,8 @@ Copy `.env.example` to `.env.local` for local development. In Vercel, create the
 
 Create an empty Turso database, configure its URL and token, then run `npm run db:migrate`. Audia does not seed any records. Database schema changes should go through Drizzle migrations.
 
+The `snakepit_` tables reproduce the public application schema from Snakepit Producer Room at commit `9127bab`. Audia keeps its own sign-in, ownership and episode tables. Snakepit arrays and JSON use JSON text, dates use ISO strings, and timestamps use Unix milliseconds. Intro, outro and other show-specific text defaults are generic. PostgreSQL access policies, functions, triggers and the GIN index are specific to the source database and are not part of this structural migration.
+
 Production sign-in requires `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, and `BETTER_AUTH_SECRET`. Use Vercel's system environment variables or supply `BETTER_AUTH_URL` explicitly. Save production variables before deploying. OpenRouter and R2 can be connected after the first login.
 
 ### Password recovery
@@ -127,6 +129,10 @@ The self-contained design iterations remain under [`prototypes/`](prototypes/). 
 ## Change log
 
 Add each meaningful change at the top of this log, in release-note style, with its date and a concise summary.
+
+### 2026-11-29 — Snakepit Producer Room schema
+
+- Adapted all 17 published Snakepit Producer Room tables to Turso without seeding shows, episodes, accounts or secrets.
 
 ### 2026-11-29 — Box episode audio
 

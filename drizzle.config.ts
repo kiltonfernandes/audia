@@ -5,7 +5,7 @@ dotenv.config({ path: ".env.local" });
 dotenv.config();
 
 export default defineConfig({
-  schema: "./src/server/db/schema.ts",
+  schema: ["./src/server/db/schema.ts", "./src/server/db/snakepit-schema.ts"],
   out: "./drizzle",
   dialect: "turso",
   dbCredentials: {

@@ -8,6 +8,13 @@
       "when": 1795974285044,
       "tag": "0000_fearless_terror",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1795991798764,
+      "tag": "0001_snakepit_producer_schema",
+      "breakpoints": true
     }
   ]
 }
