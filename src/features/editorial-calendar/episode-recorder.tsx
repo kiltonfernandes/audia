@@ -5,6 +5,19 @@ import { uploadEpisodeAsset } from "./episode-upload";
 import { clearRecordingDraft, readRecordingDraft, saveRecordingBlock } from "./recording-draft";
 import type { EpisodeCalendarItem } from "./types";
 
+async function lockRecording(episodeId: string): Promise<() => void> {
+  if (!navigator.locks) return () => {};
+  return new Promise((resolve, reject) => {
+    navigator.locks.request(`audia-recording:${episodeId}`, { ifAvailable: true }, async (lock) => {
+      if (!lock) {
+        reject(new Error("Já existe uma gravação aberta para este episódio em outra aba."));
+        return;
+      }
+      await new Promise<void>((release) => resolve(release));
+    }).catch(reject);
+  });
+}
+
 export function EpisodeRecorder({ episodeId, onSave }: {
   episodeId: string;
   onSave: (asset: EpisodeCalendarItem["assets"][number]) => void;
@@ -47,12 +60,17 @@ export function EpisodeRecorder({ episodeId, onSave }: {
     setPending(true);
     setMessage("");
     let stream: MediaStream | undefined;
+    let release: (() => void) | undefined;
     try {
       if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
         throw new Error("Este navegador não oferece gravação de microfone.");
       }
+      release = await lockRecording(episodeId);
+      const existing = await readRecordingDraft(episodeId);
+      if (existing && mounted.current) setDraft({ file: existing, url: URL.createObjectURL(existing) });
+      if (existing || !mounted.current) { release(); return; }
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (!mounted.current) { stream.getTracks().forEach((track) => track.stop()); return; }
+      if (!mounted.current) { stream.getTracks().forEach((track) => track.stop()); release(); return; }
       const recorder = new MediaRecorder(stream);
       active.current = recorder;
       const chunks: Blob[] = [];
@@ -71,6 +89,7 @@ export function EpisodeRecorder({ episodeId, onSave }: {
         recorder.stream.getTracks().forEach((track) => track.stop());
         active.current = null;
         await saved;
+        release?.();
         if (!mounted.current) return;
         const recording = await readRecordingDraft(episodeId).catch(() => null);
         const type = chunks[0]?.type || recorder.mimeType;
@@ -86,6 +105,7 @@ export function EpisodeRecorder({ episodeId, onSave }: {
       setRecording(true);
     } catch (error) {
       active.current = null;
+      release?.();
       stream?.getTracks().forEach((track) => track.stop());
       setMessage(error instanceof Error ? error.message : "O microfone não pôde ser aberto.");
     } finally {

@@ -4,7 +4,7 @@ import { and, asc, eq, max } from "drizzle-orm";
 import { z } from "zod";
 import { getCurrentUserId } from "@/server/auth/session";
 import { db } from "@/server/db";
-import { episodeAssets, episodeStageHistory, episodes, programBlocks, programs } from "@/server/db/schema";
+import { episodeAssets, episodePublications, episodeStageHistory, episodes, programBlocks, programs } from "@/server/db/schema";
 import type { ActionResult } from "@/features/programs/actions";
 
 const episodeInput = z.object({
@@ -16,6 +16,47 @@ const episodeInput = z.object({
   newsUrl: z.union([z.literal(""), z.url().refine((value) => /^https?:\/\//i.test(value))]).default(""),
   productionDate: z.iso.date(),
 });
+
+const editableEpisode = episodeInput.omit({ programId: true }).extend({ id: z.uuid() });
+
+export async function updateEpisodeDetails(raw: z.infer<typeof editableEpisode>): Promise<ActionResult<{ title: string }>> {
+  const parsed = editableEpisode.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: "Confira os dados do episódio." };
+  const { id, topicType, band, album, news, newsUrl, productionDate } = parsed.data;
+  const hasTopic = topicType === "album" ? band && album : news;
+  if (!hasTopic) return { ok: false, error: "Preencha o tema do episódio." };
+  const ownerId = await getCurrentUserId();
+  if (!ownerId) return { ok: false, error: "Sua sessão expirou. Entre novamente." };
+
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select({ episode: episodes, program: programs }).from(episodes)
+      .innerJoin(programs, eq(episodes.programId, programs.id))
+      .where(and(eq(episodes.id, id), eq(episodes.ownerId, ownerId))).limit(1);
+    if (!row) return { ok: false, error: "Episódio não encontrado." };
+    if (productionDate !== row.episode.productionDate) {
+      const [spotify] = await tx.select({ url: episodePublications.url }).from(episodePublications)
+        .where(and(eq(episodePublications.episodeId, id), eq(episodePublications.platform, "spotify"))).limit(1);
+      if (spotify?.url) return { ok: false, error: "Este episódio tem um link do Spotify. Atualize a publicação antes de mudar a data." };
+      const weekday = new Date(`${productionDate}T12:00:00Z`).getUTCDay();
+      if (productionDate < row.program.startDate || !row.program.weekdays.includes(weekday)) {
+        return { ok: false, error: "Escolha uma data a partir do início e dentro da frequência do programa." };
+      }
+    }
+    const theme = topicType === "album" ? `${band} — ${album}` : `Notícia: ${news}`;
+    const title = `${row.program.name} · Ep. ${String(row.episode.episodeNumber).padStart(2, "0")} — ${theme}`;
+    await tx.update(episodes).set({
+      topicType,
+      band: topicType === "album" ? band : null,
+      album: topicType === "album" ? album : null,
+      news: topicType === "news" ? news : null,
+      newsUrl: topicType === "news" ? newsUrl || null : null,
+      productionDate,
+      title,
+      updatedAt: new Date(),
+    }).where(eq(episodes.id, id));
+    return { ok: true, data: { title } };
+  });
+}
 
 export type CreateEpisodeInput = z.infer<typeof episodeInput>;
 

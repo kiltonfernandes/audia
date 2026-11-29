@@ -9,7 +9,7 @@ import { CalendarDays, ChevronLeft, ChevronRight, CircleHelp, Moon, Plus, Search
 import { createAlbumBatch, createEpisode, completeCurrentStage, type CreateEpisodeInput } from "@/features/episodes/actions";
 import type { EditorialField } from "@/features/episodes/editorial-actions";
 import { saveProgram, type CreateProgramInput } from "@/features/programs/actions";
-import { EpisodeImageLinks, EpisodePublications, EpisodeTextEditor, imageLabels } from "./episode-editor";
+import { EpisodeDetailsForm, EpisodeImageLinks, EpisodePublications, EpisodeTextEditor, imageLabels } from "./episode-editor";
 import { EpisodeRecorder } from "./episode-recorder";
 import { uploadEpisodeAsset } from "./episode-upload";
 import type { EpisodeCalendarItem, EpisodeStage, PodcastProgram } from "./types";
@@ -146,6 +146,9 @@ export function CalendarWorkspace({ userName, programs: initialPrograms, episode
           stage: "pauta",
           topicType: input.topicType,
           topic: input.topicType === "album" ? `${input.band} — ${input.album}` : `Notícia: ${input.news}`,
+          band: input.band,
+          album: input.album,
+          news: input.news,
           newsUrl: input.newsUrl || null,
           description: "",
           mentioned: "",
@@ -459,6 +462,7 @@ function EpisodeDialogPanel({ episode, onClose, onComplete, busy, onChange }: {
             </div>
           </div>
           {stageIndex < 4 && <button className="button-primary complete-stage" onClick={onComplete} disabled={busy}>Concluir {stageLabels[currentStage]}</button>}
+          <EpisodeDetailsForm episode={episode} onSaved={(patch) => onChange((current) => ({ ...current, ...patch }))} />
           <div className="episode-editor">
             <div className="topic-toggle">
               <button type="button" className={overviewField === "description" ? "selected" : ""} aria-pressed={overviewField === "description"} onClick={() => setOverviewField("description")}>Descrição</button>

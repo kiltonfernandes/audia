@@ -19,6 +19,9 @@ export type EpisodeCalendarItem = {
   stage: EpisodeStage;
   topicType: "album" | "news";
   topic: string;
+  band: string;
+  album: string;
+  news: string;
   newsUrl: string | null;
   description: string;
   mentioned: string;

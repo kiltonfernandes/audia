@@ -115,7 +115,7 @@ Keep the API key server-side. The first AI action generates an episode pauta fro
 | Workflow | Current coverage |
 | --- | --- |
 | Editorial planning | Calendar, list and stage board, combined filters, search, program settings, and batch scheduling for albums. |
-| Episode workspace | Editable pauta, description and mentions, AI drafts, formatted preview and HTML export, four image slots, and manual publication links. |
+| Episode workspace | Theme and date editing, Spotify-linked date protection, editable pauta, description and mentions, AI drafts, formatted preview and HTML export, four image slots, and manual publication links. |
 | Recording | Microphone recording, local recovery, preview, download and attachment as raw episode audio. |
 
 The source repository also implements audio processing in Rivaldo, background editorial processing, queue overrides and conflict handling, guided research and cover generation, a BGM library, weekly summaries, and operational audit and settings. Those workflows are still pending in Audia.

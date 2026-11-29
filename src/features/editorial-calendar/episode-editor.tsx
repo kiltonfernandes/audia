@@ -5,6 +5,7 @@ import DOMPurify from "dompurify";
 import { marked } from "marked";
 import { draftEditorialText, saveEditorialText, saveEpisodeImageLink, saveEpisodePublication, type EditorialField } from "@/features/episodes/editorial-actions";
 import { generateEpisodePauta } from "@/features/episodes/ai-actions";
+import { updateEpisodeDetails } from "@/features/episodes/actions";
 import type { EpisodeCalendarItem } from "./types";
 
 const labels: Record<EditorialField, string> = {
@@ -143,6 +144,67 @@ export const imageLabels = {
   description_band: "Imagem da banda",
   description_cover: "Capa para a descrição",
 };
+
+export function EpisodeDetailsForm({ episode, onSaved }: {
+  episode: EpisodeCalendarItem;
+  onSaved: (patch: Partial<EpisodeCalendarItem>) => void;
+}) {
+  const [type, setType] = useState(episode.topicType);
+  const [date, setDate] = useState(episode.date);
+  const [band, setBand] = useState(episode.band);
+  const [album, setAlbum] = useState(episode.album);
+  const [news, setNews] = useState(episode.news);
+  const [newsUrl, setNewsUrl] = useState(episode.newsUrl ?? "");
+  const [message, setMessage] = useState("");
+  const [pending, startTransition] = useTransition();
+  const spotify = Boolean(episode.publications.spotify);
+
+  function save(event: React.FormEvent) {
+    event.preventDefault();
+    startTransition(async () => {
+      setMessage("");
+      try {
+        const result = await updateEpisodeDetails({ id: episode.id, topicType: type, productionDate: date, band, album, news, newsUrl });
+        if (!result.ok || !result.data) { setMessage(result.ok ? "O Audia não retornou o episódio." : result.error); return; }
+        onSaved({
+          title: result.data.title,
+          topicType: type,
+          topic: type === "album" ? `${band.trim()} — ${album.trim()}` : news.trim(),
+          band: type === "album" ? band.trim() : "",
+          album: type === "album" ? album.trim() : "",
+          news: type === "news" ? news.trim() : "",
+          newsUrl: type === "news" && newsUrl.trim() ? newsUrl.trim() : null,
+          date,
+        });
+        setMessage("Episódio atualizado.");
+      } catch {
+        setMessage("Não foi possível atualizar o episódio.");
+      }
+    });
+  }
+
+  return <details className="episode-editor audio-workspace">
+    <summary>Editar tema e data</summary>
+    <form className="dialog-form" onSubmit={save}>
+      <label>Tipo de tema<select value={type} disabled={pending} onChange={(event) => setType(event.target.value === "news" ? "news" : "album")}>
+        <option value="album">Banda e álbum</option><option value="news">Notícia</option>
+      </select></label>
+      {type === "album" ? <div className="form-grid">
+        <label>Banda<input value={band} required maxLength={200} disabled={pending} onChange={(event) => setBand(event.target.value)} /></label>
+        <label>Álbum<input value={album} required maxLength={200} disabled={pending} onChange={(event) => setAlbum(event.target.value)} /></label>
+      </div> : <>
+        <label>Assunto da notícia<textarea value={news} required maxLength={5000} disabled={pending} onChange={(event) => setNews(event.target.value)} /></label>
+        <label>Link da notícia · opcional<input type="url" value={newsUrl} disabled={pending} onChange={(event) => setNewsUrl(event.target.value)} /></label>
+      </>}
+      <label>Data de produção<input required type="date" value={date} disabled={pending || spotify} onChange={(event) => setDate(event.target.value)} /></label>
+      {spotify && <p className="dialog-hint">O link do Spotify protege a data de produção.</p>}
+      <div className="editor-toolbar">
+        <button className="button-secondary" disabled={pending}>Salvar tema e data</button>
+        <span className="dialog-hint" role="status">{message}</span>
+      </div>
+    </form>
+  </details>;
+}
 
 export function EpisodeImageLinks({ episode, onUpdate }: {
   episode: EpisodeCalendarItem;
