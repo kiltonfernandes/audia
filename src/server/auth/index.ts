@@ -2,9 +2,11 @@ import "server-only";
 
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { after } from "next/server";
 
 import { databaseSetupIssues, db } from "@/server/db";
 import { authSchema } from "@/server/db/schema";
+import { passwordResetEmailEnabled, sendPasswordResetEmail } from "./password-reset-email";
 
 const localDevelopmentSecret = "audia-local-development-secret-change-before-deploy-32chars";
 const isDevelopment = process.env.NODE_ENV === "development";
@@ -37,6 +39,11 @@ export const auth = authSetupIssues.length === 0 && secret && baseURL
         enabled: true,
         minPasswordLength: 12,
         maxPasswordLength: 128,
+        resetPasswordTokenExpiresIn: 30 * 60,
+        revokeSessionsOnPasswordReset: true,
+        sendResetPassword: passwordResetEmailEnabled ? async ({ user, url }) => {
+          after(() => sendPasswordResetEmail(user.email, url));
+        } : undefined,
       },
       trustedOrigins: [
         ...(isDevelopment ? ["http://localhost:3000"] : []),

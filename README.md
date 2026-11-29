@@ -73,6 +73,8 @@ Copy `.env.example` to `.env.local` for local development. In Vercel, create the
 | `TURSO_AUTH_TOKEN` | Turso database access token; blank for local file DB. |
 | `BETTER_AUTH_SECRET` | Random secret used to sign sessions; use at least 32 random bytes. |
 | `BETTER_AUTH_URL` | Canonical Audia app URL, including scheme. Audia can use the Vercel system URL when this is unset. |
+| `RESEND_API_KEY` | Server-only Resend sending key for password recovery. |
+| `AUTH_EMAIL_FROM` | Verified Resend sender, for example `Audia <audia@your-domain>`. The default test sender is `onboarding@resend.dev`. |
 | `APP_URL` | Public app URL sent to OpenRouter and used in integration links. |
 | `R2_ACCOUNT_ID` | Cloudflare account ID for the R2 S3 endpoint. |
 | `R2_ACCESS_KEY_ID` | R2 service access key with access only to the Audia bucket. |
@@ -86,6 +88,10 @@ Copy `.env.example` to `.env.local` for local development. In Vercel, create the
 Create an empty Turso database, configure its URL and token, then run `npm run db:migrate`. Audia does not seed any records. Database schema changes should go through Drizzle migrations.
 
 Production sign-in requires `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, and `BETTER_AUTH_SECRET`. Use Vercel's system environment variables or supply `BETTER_AUTH_URL` explicitly. Save production variables before deploying. OpenRouter and R2 can be connected after the first login.
+
+### Password recovery
+
+Add `RESEND_API_KEY` to the production environment and redeploy. With the default test sender, use your Resend account email on the Audia test account. To send to other addresses, verify a sender domain in Resend and set `AUTH_EMAIL_FROM` to an address on that domain. Recovery links expire after 30 minutes and can be used once. Resetting the password revokes existing sessions.
 
 ### R2 setup
 
@@ -114,6 +120,10 @@ The self-contained design iterations remain under [`prototypes/`](prototypes/). 
 ## Change log
 
 Add each meaningful change at the top of this log, in release-note style, with its date and a concise summary.
+
+### 2026-11-29 — Password recovery
+
+- Added password recovery from the sign-in screen and temporary reset links by email with Resend.
 
 ### 2026-11-29 — Production sign-in setup
 

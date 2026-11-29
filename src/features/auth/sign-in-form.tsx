@@ -47,6 +47,7 @@ export function SignInForm() {
             <input name="password" type="password" autoComplete={creating ? "new-password" : "current-password"} minLength={12} required />
             <span>Use ao menos 12 caracteres.</span>
           </label>
+          {!creating && <Link href="/forgot-password" className="auth-switch">Esqueci minha senha</Link>}
           {error && <p className="form-error" role="alert">{error}</p>}
           <button className="button-primary" disabled={busy}>
             {busy ? <LoaderCircle className="spin" size={16} /> : <>{creating ? "Criar conta" : "Entrar"}<ArrowRight size={16} /></>}
