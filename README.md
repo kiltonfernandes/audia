@@ -14,6 +14,13 @@ Audia is a web app for supporting the production, recording, and publishing of p
 
 Record each meaningful project change here in release-note style. Add new entries at the top so the latest update is always first. Use the date of the change and summarize what changed for the project.
 
+### 2026-11-29 — v1.5 episode workspace and automatic titles
+
+- Added `v1.5.html` with a dedicated episode workspace opened from calendar episodes, organized into Overview, Editorial and pauta, Audio, and Publication sections.
+- Removed manual episode title entry. New titles follow the convention `Program · Ep. NN — Theme`.
+- Kept the news topic required and added an optional reference URL, shown as a link in the episode workspace when supplied.
+- Added a concise production-stage overview and displayed the program's opening/closing segways and block prompts in the editorial section.
+
 ### 2026-11-29 — v1.4 required episode theme and Heavynauta identity
 
 - Added `v1.4.html` with high-contrast light mode as the default, stronger button contrast, and the supplied Heavynauta logo and purple/navy accents.
