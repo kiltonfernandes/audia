@@ -72,7 +72,7 @@ Copy `.env.example` to `.env.local` for local development. In Vercel, create the
 | `TURSO_DATABASE_URL` | Turso `libsql://` database URL. Local default is `file:.local/audia.db`. |
 | `TURSO_AUTH_TOKEN` | Turso database access token; blank for local file DB. |
 | `BETTER_AUTH_SECRET` | Random secret used to sign sessions; use at least 32 random bytes. |
-| `BETTER_AUTH_URL` | Canonical Audia app URL, including scheme. |
+| `BETTER_AUTH_URL` | Canonical Audia app URL, including scheme. Audia can use the Vercel system URL when this is unset. |
 | `APP_URL` | Public app URL sent to OpenRouter and used in integration links. |
 | `R2_ACCOUNT_ID` | Cloudflare account ID for the R2 S3 endpoint. |
 | `R2_ACCESS_KEY_ID` | R2 service access key with access only to the Audia bucket. |
@@ -84,6 +84,8 @@ Copy `.env.example` to `.env.local` for local development. In Vercel, create the
 ### Turso setup
 
 Create an empty Turso database, configure its URL and token, then run `npm run db:migrate`. Audia does not seed any records. Database schema changes should go through Drizzle migrations.
+
+Production sign-in requires `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, and `BETTER_AUTH_SECRET`. Use Vercel's system environment variables or supply `BETTER_AUTH_URL` explicitly. Save production variables before deploying. OpenRouter and R2 can be connected after the first login.
 
 ### R2 setup
 
@@ -112,6 +114,11 @@ The self-contained design iterations remain under [`prototypes/`](prototypes/). 
 ## Change log
 
 Add each meaningful change at the top of this log, in release-note style, with its date and a concise summary.
+
+### 2026-11-29 — Production sign-in setup
+
+- Show configuration issues for the variables needed by sign-in and detect an unreachable or unmigrated database.
+- Resolve the authentication URL from Vercel system variables when no explicit URL is configured.
 
 ### 2026-11-29 — v0.2.0 application foundation and integrations
 

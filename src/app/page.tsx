@@ -2,15 +2,16 @@ import { asc, eq, inArray } from "drizzle-orm";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { CalendarWorkspace } from "@/features/editorial-calendar/calendar-workspace";
-import { auth } from "@/server/auth";
-import { canUseDatabase, db } from "@/server/db";
+import { SetupNotice } from "@/features/auth/setup-notice";
+import { auth, authSetupIssues } from "@/server/auth";
+import { db } from "@/server/db";
 import { episodeAssets, episodeStageHistory, episodes, programs, programBlocks } from "@/server/db/schema";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  if (!auth || !canUseDatabase) {
-    return <SetupNotice />;
+  if (!auth) {
+    return <SetupNotice variables={authSetupIssues} />;
   }
 
   const session = await auth.api.getSession({ headers: await headers() });
@@ -60,20 +61,4 @@ export default async function HomePage() {
         .map((asset) => ({ id: asset.id, kind: asset.kind, altText: asset.altText })),
     }))}
   />;
-}
-
-function SetupNotice() {
-  const required = [
-    ["TURSO_DATABASE_URL", "Banco editorial"],
-    ["TURSO_AUTH_TOKEN", "Acesso ao Turso"],
-    ["BETTER_AUTH_SECRET", "Sessões e autenticação"],
-    ["OPENROUTER_API_KEY", "Geração editorial com IA"],
-    ["BETTER_AUTH_URL / APP_URL", "Endereço do app"],
-    ["R2_ACCOUNT_ID / ACCESS_KEY / SECRET_KEY / BUCKET", "Armazenamento de áudio e imagens"],
-  ];
-  return <main className="setup-shell"><div className="setup-card"><BrandMark /><p className="eyebrow">Estrutura da aplicação pronta</p><h1>Conecte os serviços para iniciar o Audia.</h1><p className="setup-copy">Esta instalação não inclui episódios, podcasts ou arquivos de exemplo. Configure as chaves no Vercel e aplique as migrações do Turso para abrir seu workspace vazio.</p><div className="setup-list">{required.map(([key, label]) => <div key={key}><span className="setup-dot" /><div><strong>{label}</strong><code>{key}</code></div></div>)}</div><p className="setup-foot">A integração MCP do Audia permite consultar programas, episódios e links temporários dos arquivos. As variáveis estão documentadas em <code>.env.example</code>. Nenhum segredo deve ser enviado ao GitHub.</p></div></main>;
-}
-
-function BrandMark() {
-  return <div className="brand-lockup"><span className="brand-mark">a</span><span>audia</span></div>;
 }

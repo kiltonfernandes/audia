@@ -5,7 +5,7 @@ const handler = auth ? toNextJsHandler(auth) : null;
 
 function unavailable() {
   return Response.json(
-    { error: "Configure o Turso e BETTER_AUTH_SECRET para ativar a autenticação." },
+    { error: "A configuração do login está pendente. Confira a tela inicial do Audia." },
     { status: 503 },
   );
 }

@@ -3,16 +3,31 @@ import "server-only";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 
-import { canUseDatabase, db } from "@/server/db";
+import { databaseSetupIssues, db } from "@/server/db";
 import { authSchema } from "@/server/db/schema";
 
 const localDevelopmentSecret = "audia-local-development-secret-change-before-deploy-32chars";
-const secret = process.env.BETTER_AUTH_SECRET ?? (process.env.NODE_ENV === "development" ? localDevelopmentSecret : undefined);
+const isDevelopment = process.env.NODE_ENV === "development";
+const secret = process.env.BETTER_AUTH_SECRET?.trim() || (isDevelopment ? localDevelopmentSecret : undefined);
 
-export const auth = canUseDatabase && secret
+const deploymentHost = process.env.VERCEL_URL;
+const canonicalHost = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+const vercelHost = process.env.VERCEL_ENV === "preview" ? deploymentHost : canonicalHost || deploymentHost;
+const configuredUrl = process.env.BETTER_AUTH_URL?.trim() || (vercelHost ? `https://${vercelHost}` : undefined);
+const parsedUrl = configuredUrl && URL.canParse(configuredUrl) ? new URL(configuredUrl) : null;
+const baseURL = (parsedUrl && ["http:", "https:"].includes(parsedUrl.protocol) ? parsedUrl.origin : undefined)
+  ?? (isDevelopment ? "http://localhost:3000" : undefined);
+
+export const authSetupIssues = [
+  ...databaseSetupIssues,
+  ...(!secret ? ["BETTER_AUTH_SECRET"] : []),
+  ...(!baseURL ? ["BETTER_AUTH_URL"] : []),
+];
+
+export const auth = authSetupIssues.length === 0 && secret && baseURL
   ? betterAuth({
       appName: "Audia",
-      baseURL: process.env.BETTER_AUTH_URL ?? "http://localhost:3000",
+      baseURL,
       secret,
       database: drizzleAdapter(db, {
         provider: "sqlite",
@@ -24,8 +39,8 @@ export const auth = canUseDatabase && secret
         maxPasswordLength: 128,
       },
       trustedOrigins: [
-        "http://localhost:3000",
-        ...(process.env.BETTER_AUTH_URL ? [process.env.BETTER_AUTH_URL] : []),
+        ...(isDevelopment ? ["http://localhost:3000"] : []),
+        ...[deploymentHost, process.env.VERCEL_BRANCH_URL].filter(Boolean).map((host) => `https://${host}`),
       ],
     })
   : null;
