@@ -112,13 +112,16 @@ Keep the API key server-side. The first AI action generates an episode pauta fro
 
 ### Snakepit workflows in Audia
 
-| Workflow | Current coverage |
-| --- | --- |
-| Editorial planning | Calendar, list and stage board, combined filters, search, program settings, and batch scheduling for albums. |
-| Episode workspace | Theme and date editing, Spotify-linked date protection, editable pauta, description and mentions, AI drafts, formatted preview and HTML export, four image slots, and manual publication links. |
-| Recording | Microphone recording, local recovery, preview, download and attachment as raw episode audio. |
-
-The source repository also implements audio processing in Rivaldo, background editorial processing, queue overrides and conflict handling, guided research and cover generation, a BGM library, weekly summaries, and operational audit and settings. Those workflows are still pending in Audia.
+| Workflow | In Audia | Remaining work for feature parity |
+| --- | --- | --- |
+| Workspace and navigation | Calendar as the home screen, list and stage board, search, combined filters and grouping. | Operational totals and history with hierarchical period navigation. |
+| Programs and queue | Program setup, weekly cadence, segways, prompt blocks, album batches, news cards, theme and date editing, stage dates and Spotify-linked date protection. | Configurable elements and batch modes, program duplication and removal, extra editions, reserve items, queue buffers and refill, calendar restructuring, numbering and publication conflict reconciliation. |
+| Editorial production | Editable pauta, description and mentions, AI drafts, Markdown preview and HTML export. | Guided research and sources, direction and fact sheet, suggested titles, manual next-pauta workflow, selective regeneration, async processing, checkpoints, prompt chains, content version history and package export. |
+| Images | Cover, logo, band and description cover, file uploads and public links, with insertion into the exported description. | Image lookup, cover templates, image composition and automatic cover generation. |
+| Recording | Microphone recording, local recovery, preview, download and raw attachment. | Voice processing in the recorder, timeline cuts and undo, transcript-assisted cleanup and automatic handoff to mastering. |
+| Rivaldo and audio | Raw and final track attachments through Box or configured object storage. | Multi-track mastering, BGM library and genre matching, presets, render logs and reports, batch processing and weekly summaries. |
+| Publication | Production stage tracking and manual destination links, including Spotify and Spotify for Creators. | Package handoff and conflict resolution between publication dates and calendar changes. |
+| Settings and operations | Program cadence and prompts, appearance, OpenRouter settings via environment variables, storage and MCP. | Editable AI endpoints and test calls, editorial tone and audits, banned terms, prompt inheritance, recorder and BGM settings, job controls, trace views and automated cleanup. |
 
 ## MCP
 
