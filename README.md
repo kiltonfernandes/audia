@@ -14,6 +14,13 @@ Audia is a web app for supporting the production, recording, and publishing of p
 
 Record each meaningful project change here in release-note style. Add new entries at the top so the latest update is always first. Use the date of the change and summarize what changed for the project.
 
+### 2026-11-29 — v1.6 episode workspace, status history, images, and editorial tools
+
+- Added `v1.6.html` with a completion timeline for Pauta, Gravação, Edição, and Publicação. Each completed stage records its date in browser storage.
+- Added description and mentioned-items editors with local saving and copy controls, plus an Images section for the episode cover and three description images.
+- Expanded Editorial e pauta with an editable pauta document, program segways and prompts, save/copy/paste/preview controls, and clear prototype actions for future generation and research integrations.
+- Kept the left-side section list and right-side detail layout. Audio and Publication remain as the agreed placeholder sections.
+
 ### 2026-11-29 — v1.5 episode workspace and automatic titles
 
 - Added `v1.5.html` with a dedicated episode workspace opened from calendar episodes, organized into Overview, Editorial and pauta, Audio, and Publication sections.
