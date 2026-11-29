@@ -5,13 +5,22 @@ Audia is a web app for supporting the production, recording, and publishing of p
 ## Product direction
 
 - Build a clean, minimal dashboard that keeps the current work easy to understand.
-- Offer light, dark, and high-contrast appearance modes, selectable from Settings.
+- Offer light, dark, high-contrast light, and high-contrast dark appearance modes, selectable from Settings; high-contrast light is the default.
+- Use Heavynauta's purple and deep navy palette as subtle visual accents.
 - Choose technologies based on the needs of each part of the app. Use Rust where it is a good fit, such as performance-sensitive processing; choose a suitable web language and framework for the interface and application flow.
 - Keep the interface and its design distinct. Other repositories may provide context for future integrations, but their code and files do not belong in Audia unless explicitly requested.
 
 ## Change log
 
 Record each meaningful project change here in release-note style. Add new entries at the top so the latest update is always first. Use the date of the change and summarize what changed for the project.
+
+### 2026-11-29 — v1.4 required episode theme and Heavynauta identity
+
+- Added `v1.4.html` with high-contrast light mode as the default, stronger button contrast, and the supplied Heavynauta logo and purple/navy accents.
+- After saving a program, the flow now continues directly to create its first episode.
+- Made episode theme mandatory: provide both a band and album, or switch to News and provide a news topic.
+- Included theme variables with each episode's pauta outline, program prompts, opening segway, and closing segway.
+- Added a live pauta preview and kept this prototype's program and episode data in browser local storage.
 
 ### 2026-11-29 — v1.3 program and episode flow
 
