@@ -8,6 +8,7 @@ import { ptBR } from "date-fns/locale";
 import { CalendarDays, ChevronLeft, ChevronRight, CircleHelp, Moon, Plus, Search, Settings2, Sun, X } from "lucide-react";
 import { createAlbumBatch, createEpisode, completeCurrentStage, type CreateEpisodeInput } from "@/features/episodes/actions";
 import type { EditorialField } from "@/features/episodes/editorial-actions";
+import { getProductionDates } from "@/features/episodes/production-schedule";
 import { saveProgram, type CreateProgramInput } from "@/features/programs/actions";
 import { EpisodeDetailsForm, EpisodeImageLinks, EpisodePublications, EpisodeTextEditor, imageLabels } from "./episode-editor";
 import { EpisodeRecorder } from "./episode-recorder";
@@ -136,14 +137,16 @@ export function CalendarWorkspace({ userName, programs: initialPrograms, episode
       if (!result.ok) { showToast(result.error); return; }
       if (!result.data) { showToast("O episódio foi salvo, mas a resposta veio incompleta. Atualize a página."); router.refresh(); return; }
       const program = programs.find((item) => item.id === input.programId);
+      const { productionDate } = result.data;
       if (program) {
-        setEpisodes([...episodes, {
-          id: result.data.id,
+        const { id, title, number, pauta } = result.data;
+        setEpisodes((current) => [...current, {
+          id,
           programId: program.id,
           programName: program.name,
-          number: result.data.number,
-          title: result.data.title,
-          date: input.productionDate,
+          number,
+          title,
+          date: productionDate,
           stage: "pauta",
           topicType: input.topicType,
           topic: input.topicType === "album" ? `${input.band} — ${input.album}` : `Notícia: ${input.news}`,
@@ -153,7 +156,7 @@ export function CalendarWorkspace({ userName, programs: initialPrograms, episode
           newsUrl: input.newsUrl || null,
           description: "",
           mentioned: "",
-          pauta: result.data.pauta,
+          pauta,
           research: emptyResearch,
           publications: {},
           history: [{ stage: "pauta", enteredAt: new Date().toISOString(), completedAt: null }],
@@ -161,7 +164,9 @@ export function CalendarWorkspace({ userName, programs: initialPrograms, episode
         }]);
       }
       setModal(null);
-      showToast("Episódio adicionado ao calendário.");
+      const scheduledDay = new Date(`${productionDate}T12:00:00`);
+      if (productionDate < start || productionDate > end) setAnchor(scheduledDay);
+      showToast(`Episódio agendado para ${format(scheduledDay, "dd/MM/yyyy")}.`);
       router.refresh();
     });
   }
@@ -263,7 +268,7 @@ export function CalendarWorkspace({ userName, programs: initialPrograms, episode
       </div>
     </Modal>}
     {modal === "program" && <ProgramDialog key={programToEdit?.id ?? "new"} program={programToEdit} onClose={() => setModal(null)} onSave={onSaveProgram} busy={busy} />}
-    {modal === "episode" && <EpisodeDialog programs={programs} initialProgramId={episodeProgramId} onClose={() => setModal(null)} onSave={onCreateEpisode} busy={busy} />}
+    {modal === "episode" && <EpisodeDialog programs={programs} episodes={episodes} initialProgramId={episodeProgramId} onClose={() => setModal(null)} onSave={onCreateEpisode} busy={busy} />}
     {modal === "batch" && <AlbumBatchDialog programs={programs} onClose={() => setModal(null)} onSaved={(count, firstDate) => {
       setAnchor(new Date(`${firstDate}T12:00:00`));
       setRange("1m");
@@ -340,11 +345,84 @@ function ProgramDialog({program,onClose,onSave,busy}:{program?:PodcastProgram;on
     {error&&<p className="form-error">{error}</p>}<div className="dialog-actions"><button type="button" className="button-secondary" onClick={onClose}>Cancelar</button><button className="button-primary" disabled={busy}>{program ? "Salvar alterações" : "Salvar e criar episódio"}</button></div></form></Modal>;
 }
 
-function EpisodeDialog({programs,initialProgramId,onClose,onSave,busy}:{programs:PodcastProgram[];initialProgramId?:string;onClose:()=>void;onSave:(input:CreateEpisodeInput)=>void;busy:boolean}) {
-  const initialProgram = programs.find((program) => program.id === initialProgramId) ?? programs[0];
-  const [programId,setProgramId]=useState(initialProgram?.id??"");const [topicType,setTopicType]=useState<"album"|"news">("album");const [band,setBand]=useState("");const [album,setAlbum]=useState("");const [news,setNews]=useState("");const [newsUrl,setNewsUrl]=useState("");const [productionDate,setProductionDate]=useState(()=>suggestProductionDate(initialProgram));
-  function submit(event:React.FormEvent<HTMLFormElement>){event.preventDefault();onSave({programId,topicType,band,album,news,newsUrl,productionDate})}
-  return <Modal title="Adicionar episódio" kicker="Novo episódio" onClose={onClose}><form className="dialog-form" onSubmit={submit}><label>Programa<select value={programId} onChange={e=>{const id=e.target.value;setProgramId(id);setProductionDate(suggestProductionDate(programs.find(program=>program.id===id)))}} required>{programs.map(program=><option key={program.id} value={program.id}>{program.name}</option>)}</select></label><fieldset><legend>Tema do episódio</legend><div className="topic-toggle"><button type="button" className={topicType==="album"?"selected":""} onClick={()=>setTopicType("album")}>Banda e álbum</button><button type="button" className={topicType==="news"?"selected":""} onClick={()=>setTopicType("news")}>Notícia</button></div></fieldset>{topicType==="album"?<div className="form-grid"><label>Banda<input value={band} onChange={e=>setBand(e.target.value)} required placeholder="Nome da banda"/></label><label>Álbum<input value={album} onChange={e=>setAlbum(e.target.value)} required placeholder="Nome do álbum"/></label></div>:<><label>Assunto da notícia<input value={news} onChange={e=>setNews(e.target.value)} required placeholder="Assunto central do episódio"/></label><label>Link da notícia · opcional<input type="url" value={newsUrl} onChange={e=>setNewsUrl(e.target.value)} placeholder="https://…"/></label></>}<label>Data de produção<input type="date" value={productionDate} onChange={e=>setProductionDate(e.target.value)} required/></label><p className="dialog-hint">O título será gerado automaticamente seguindo a convenção do programa.</p><div className="dialog-actions"><button type="button" className="button-secondary" onClick={onClose}>Cancelar</button><button className="button-primary" disabled={busy}>Adicionar ao calendário</button></div></form></Modal>;
+function EpisodeDialog({ programs, episodes, initialProgramId, onClose, onSave, busy }: {
+  programs: PodcastProgram[];
+  episodes: EpisodeCalendarItem[];
+  initialProgramId?: string;
+  onClose: () => void;
+  onSave: (input: CreateEpisodeInput) => void;
+  busy: boolean;
+}) {
+  const [programId, setProgramId] = useState(() => programs.find((program) => program.id === initialProgramId)?.id ?? programs[0]?.id ?? "");
+  const [topicType, setTopicType] = useState<"album" | "news">("album");
+  const [albumTopic, setAlbumTopic] = useState("");
+  const [news, setNews] = useState("");
+  const [newsUrl, setNewsUrl] = useState("");
+  const [albumError, setAlbumError] = useState("");
+  const program = programs.find((item) => item.id === programId);
+  const occupied = new Set(episodes.filter((episode) => episode.programId === programId).map((episode) => episode.date));
+  const [productionDate] = program ? getProductionDates(program, format(new Date(), "yyyy-MM-dd"), occupied, 1) : [];
+
+  function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!productionDate || busy) return;
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (topicType === "news") {
+      onSave({ programId, topicType, band: "", album: "", news, newsUrl, timeZone });
+      return;
+    }
+    const topic = albumTopic.trim();
+    const separator = topic.match(/\s+[-–—]|[-–—]\s+/u) ?? topic.match(/[-–—]/u);
+    const index = separator?.index ?? -1;
+    const band = index >= 0 ? topic.slice(0, index).trim() : "";
+    const album = separator ? topic.slice(index + separator[0].length).trim() : "";
+    if (!band || !album || band.length > 200 || album.length > 200) {
+      setAlbumError("Informe a banda e o álbum separados por hífen, com até 200 caracteres de cada lado.");
+      return;
+    }
+    onSave({ programId, topicType, band, album, news: "", newsUrl: "", timeZone });
+  }
+
+  return <Modal title="Adicionar episódio" kicker="Novo episódio" onClose={onClose}>
+    <form className="dialog-form" onSubmit={submit}>
+      <label>Programa<select value={programId} onChange={(event) => setProgramId(event.target.value)} disabled={busy} required>
+        {programs.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+      </select></label>
+      <fieldset disabled={busy}>
+        <legend>Tema do episódio</legend>
+        <div className="topic-toggle">
+          <button type="button" className={topicType === "album" ? "selected" : ""} aria-pressed={topicType === "album"} onClick={() => setTopicType("album")}>Banda e álbum</button>
+          <button type="button" className={topicType === "news" ? "selected" : ""} aria-pressed={topicType === "news"} onClick={() => setTopicType("news")}>Notícia</button>
+        </div>
+      </fieldset>
+      {topicType === "album" ? <>
+        <label>Banda e álbum
+          <input value={albumTopic} onChange={(event) => { setAlbumTopic(event.target.value); setAlbumError(""); }}
+            placeholder="Ex.: Týr - Týr" maxLength={420} disabled={busy} required
+            aria-invalid={Boolean(albumError)} aria-describedby={albumError ? "album-topic-error" : undefined} />
+        </label>
+        {albumError && <p className="form-error" role="alert" id="album-topic-error">{albumError}</p>}
+        <div className="episode-source-links">
+          <a className="button-secondary" href="https://metalstorm.net/events/new_releases.php?invisible=1" target="_blank" rel="noreferrer">Lançamentos no Metal Storm ↗</a>
+        </div>
+      </> : <>
+        <label>Assunto da notícia<input value={news} onChange={(event) => setNews(event.target.value)} disabled={busy} required placeholder="Assunto central do episódio" /></label>
+        <label>Link da notícia · opcional<input type="url" value={newsUrl} onChange={(event) => setNewsUrl(event.target.value)} disabled={busy} placeholder="https://…" /></label>
+        <div className="episode-source-links">
+          <a className="button-secondary" href="https://whiplash.net/" target="_blank" rel="noreferrer">Whiplash ↗</a>
+          <a className="button-secondary" href="https://blabbermouth.net/" target="_blank" rel="noreferrer">Blabbermouth ↗</a>
+        </div>
+      </>}
+      <label>Data de produção<input type="date" value={productionDate ?? ""} readOnly aria-describedby="production-date-hint" /></label>
+      <p className="dialog-hint" id="production-date-hint">
+        {productionDate ? "Próxima data livre na frequência do programa." : "Este programa não tem uma próxima data disponível."}
+      </p>
+      <div className="dialog-actions">
+        <button type="button" className="button-secondary" onClick={onClose}>Cancelar</button>
+        <button className="button-primary" disabled={busy || !productionDate}>Adicionar ao calendário</button>
+      </div>
+    </form>
+  </Modal>;
 }
 
 function AlbumBatchDialog({ programs, onClose, onSaved }: {

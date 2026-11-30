@@ -108,7 +108,9 @@ Create a [Box server app using Client Credentials Grant](https://developer.box.c
 
 ### OpenRouter
 
-Keep the API key server-side. The first AI action generates an episode pauta from the selected theme, the program's opening/closing segways, and its block prompts. It does not automatically browse or verify news links. Set `OPENROUTER_MODEL` to a model available to your OpenRouter account.
+Keep the API key in Vercel. Go to **Configurações → Endpoints de IA** to set up research and writing queues. Each row uses an OpenRouter model ID and the name of a Vercel secret, such as `OPENROUTER_API_KEY` or `OPENROUTER_API_KEY_RESEARCH`. The writing queue falls back to `OPENROUTER_MODEL` while empty. Active endpoints within each queue run in priority order, starting with the lowest number.
+
+Use **Pesquisar com IA** in **Pesquisa e insumos** to run the research queue and review the returned sources. Save the research to include it in the next pauta draft. The writing queue also handles episode descriptions and mentioned items.
 
 ### Snakepit workflows in Audia
 
@@ -121,7 +123,7 @@ Keep the API key server-side. The first AI action generates an episode pauta fro
 | Recording | Microphone recording, local recovery, preview, download and raw attachment. | Voice processing in the recorder, timeline cuts and undo, transcript-assisted cleanup and automatic handoff to mastering. |
 | Rivaldo and audio | Raw and final track attachments through Box or configured object storage. | Multi-track mastering, BGM library and genre matching, presets, render logs and reports, batch processing and weekly summaries. |
 | Publication | Production stage tracking and manual destination links, including Spotify and Spotify for Creators. | Package handoff and conflict resolution between publication dates and calendar changes. |
-| Settings and operations | Program cadence and prompts, appearance, OpenRouter settings via environment variables, storage and MCP. | Editable AI endpoints and test calls, editorial tone and audits, banned terms, prompt inheritance, recorder and BGM settings, job controls, trace views and automated cleanup. |
+| Settings and operations | Program cadence and prompts, appearance, OpenRouter research and writing queues with endpoint testing, storage and MCP. | Editorial tone and audits, banned terms, prompt inheritance, recorder and BGM settings, job controls, trace views and automated cleanup. |
 
 ## MCP
 
@@ -142,6 +144,12 @@ The self-contained design iterations remain under [`prototypes/`](prototypes/). 
 ## Change log
 
 Add each meaningful change at the top of this log, in release-note style, with its date and a concise summary.
+
+### 2026-11-30 — Episode scheduling and OpenRouter queues
+
+- Replaced the album topic fields with a single band and album input and added source shortcuts for releases and news.
+- Schedule new episodes on the next free date in their program cadence, starting today or at the program start date.
+- Added OpenRouter endpoint settings for research and writing, with priority, connection tests, and fallback between enabled endpoints.
 
 ### 2026-11-29 — Episode research
 

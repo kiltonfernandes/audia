@@ -197,6 +197,23 @@ export const mcpApiKeys = sqliteTable(
   (table) => [index("mcp_api_keys_owner_idx").on(table.ownerId)],
 );
 
+export const aiEndpoints = sqliteTable(
+  "ai_endpoints",
+  {
+    id: text("id").primaryKey().notNull(),
+    ownerId: text("owner_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["research", "execution"] }).notNull(),
+    name: text("name").notNull(),
+    model: text("model").notNull(),
+    secretName: text("secret_name").notNull().default("OPENROUTER_API_KEY"),
+    priority: integer("priority").notNull().default(1),
+    active: integer("active", { mode: "boolean" }).notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [index("ai_endpoints_owner_queue_idx").on(table.ownerId, table.kind, table.priority)],
+);
+
 export const programsRelations = relations(programs, ({ many, one }) => ({
   owner: one(user, { fields: [programs.ownerId], references: [user.id] }),
   blocks: many(programBlocks),
@@ -238,4 +255,5 @@ export const schema = {
   episodeAssets,
   episodePublications,
   mcpApiKeys,
+  aiEndpoints,
 };

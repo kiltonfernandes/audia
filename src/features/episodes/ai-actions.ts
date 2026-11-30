@@ -4,6 +4,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { headers } from "next/headers";
 import { z } from "zod";
 import { auth } from "@/server/auth";
+import { getCurrentUserId } from "@/server/auth/session";
 import { db } from "@/server/db";
 import { episodeResearch, episodes, programBlocks, programs } from "@/server/db/schema";
 import { completeWithOpenRouter } from "@/server/ai/openrouter";
@@ -40,7 +41,7 @@ export async function generateEpisodePauta(episodeId: string): Promise<ActionRes
     "Organize os blocos em Markdown. Entregue somente o corpo da pauta, sem título do episódio, segway de abertura ou encerramento. Para notícias, não invente fatos nem afirme que verificou o link.",
   ].join("\n\n");
   try {
-    const body = await completeWithOpenRouter(prompt);
+    const { text: body } = await completeWithOpenRouter(session.user.id, "execution", prompt);
     const content = [
       `# ${episode.title}`,
       ...(program.intro ? ["## Segway de abertura", program.intro] : []),
@@ -50,5 +51,32 @@ export async function generateEpisodePauta(episodeId: string): Promise<ActionRes
     return { ok: true, data: { content } };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : "A geração editorial falhou." };
+  }
+}
+
+const researchRequest = z.object({ episodeId: z.uuid(), query: z.string().trim().max(500) });
+
+export async function generateEpisodeResearch(raw: z.infer<typeof researchRequest>): Promise<ActionResult<{ content: string; sources: string[] }>> {
+  const parsed = researchRequest.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: "Confira a consulta da pesquisa." };
+  const ownerId = await getCurrentUserId();
+  if (!ownerId) return { ok: false, error: "Sua sessão expirou. Entre novamente." };
+  const { episodeId, query } = parsed.data;
+  const [episode] = await db.select().from(episodes)
+    .where(and(eq(episodes.id, episodeId), eq(episodes.ownerId, ownerId))).limit(1);
+  if (!episode) return { ok: false, error: "Episódio não encontrado." };
+
+  const topic = episode.topicType === "news" ? episode.news : [episode.band, episode.album].filter(Boolean).join(" — ");
+  const prompt = [
+    "Pesquise o tema deste episódio. Organize os fatos confirmados em tópicos e indique o que falta verificar.",
+    `Tema: ${topic ?? episode.title}`,
+    ...(query ? [`Consulta sugerida pelo produtor: ${query}`] : []),
+    ...(episode.newsUrl ? [`Referência sugerida: ${episode.newsUrl}`] : []),
+  ].join("\n");
+  try {
+    const { text, sources } = await completeWithOpenRouter(ownerId, "research", prompt);
+    return { ok: true, data: { content: text.slice(0, 20_000), sources } };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "A pesquisa não pôde ser concluída." };
   }
 }

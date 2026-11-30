@@ -1,11 +1,12 @@
 "use server";
 
-import { and, asc, eq, max } from "drizzle-orm";
+import { and, asc, eq, gte, max } from "drizzle-orm";
 import { z } from "zod";
 import { getCurrentUserId } from "@/server/auth/session";
 import { db } from "@/server/db";
 import { episodeAssets, episodePublications, episodeStageHistory, episodes, programBlocks, programs } from "@/server/db/schema";
 import type { ActionResult } from "@/features/programs/actions";
+import { getProductionDates } from "./production-schedule";
 
 const episodeInput = z.object({
   programId: z.string().uuid(),
@@ -14,10 +15,12 @@ const episodeInput = z.object({
   album: z.string().trim().max(200).default(""),
   news: z.string().trim().max(5000).default(""),
   newsUrl: z.union([z.literal(""), z.url().refine((value) => /^https?:\/\//i.test(value))]).default(""),
-  productionDate: z.iso.date(),
 });
 
-const editableEpisode = episodeInput.omit({ programId: true }).extend({ id: z.uuid() });
+const editableEpisode = episodeInput.omit({ programId: true }).extend({
+  id: z.uuid(),
+  productionDate: z.iso.date(),
+});
 
 export async function updateEpisodeDetails(raw: z.infer<typeof editableEpisode>): Promise<ActionResult<{ title: string }>> {
   const parsed = editableEpisode.safeParse(raw);
@@ -58,11 +61,18 @@ export async function updateEpisodeDetails(raw: z.infer<typeof editableEpisode>)
   });
 }
 
-export type CreateEpisodeInput = z.infer<typeof episodeInput>;
+const createEpisodeInput = episodeInput.extend({ timeZone: z.string().min(1).max(100) });
+export type CreateEpisodeInput = z.infer<typeof createEpisodeInput>;
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
-type ScheduledTopic = Omit<CreateEpisodeInput, "programId"> & { coverUrl?: string };
-type CreatedEpisode = { id: string; title: string; number: number; pauta: string };
+type ScheduledTopic = Omit<z.infer<typeof episodeInput>, "programId"> & { productionDate: string; coverUrl?: string };
+type CreatedEpisode = { id: string; title: string; number: number; pauta: string; productionDate: string };
+
+async function occupiedProductionDates(tx: Transaction, programId: string, from: string) {
+  const scheduled = await tx.select({ date: episodes.productionDate }).from(episodes)
+    .where(and(eq(episodes.programId, programId), gte(episodes.productionDate, from)));
+  return new Set(scheduled.map((item) => item.date));
+}
 
 async function insertEpisodes(tx: Transaction, program: typeof programs.$inferSelect, topics: ScheduledTopic[]) {
   const [number] = await tx.select({ last: max(episodes.episodeNumber) }).from(episodes).where(eq(episodes.programId, program.id));
@@ -110,7 +120,7 @@ async function insertEpisodes(tx: Transaction, program: typeof programs.$inferSe
 }
 
 export async function createEpisode(raw: CreateEpisodeInput): Promise<ActionResult<CreatedEpisode>> {
-  const parsed = episodeInput.safeParse(raw);
+  const parsed = createEpisodeInput.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "Confira os dados do episódio." };
   const input = parsed.data;
   if (input.topicType === "album" && (!input.band || !input.album)) {
@@ -122,15 +132,21 @@ export async function createEpisode(raw: CreateEpisodeInput): Promise<ActionResu
 
   const ownerId = await getCurrentUserId();
   if (!ownerId) return { ok: false, error: "Sua sessão expirou. Entre novamente." };
+  let today: string;
+  try {
+    today = new Intl.DateTimeFormat("sv-SE", { timeZone: input.timeZone, dateStyle: "short" }).format(new Date());
+  } catch {
+    return { ok: false, error: "O fuso horário informado é inválido." };
+  }
+
   return db.transaction(async (tx) => {
     const [program] = await tx.select().from(programs).where(and(eq(programs.id, input.programId), eq(programs.ownerId, ownerId))).limit(1);
     if (!program) return { ok: false, error: "O programa selecionado não está disponível." };
-    const weekday = new Date(`${input.productionDate}T12:00:00Z`).getUTCDay();
-    if (input.productionDate < program.startDate || !program.weekdays.includes(weekday)) {
-      return { ok: false, error: "Escolha uma data a partir do início e dentro da frequência do programa." };
-    }
-    const [row] = await insertEpisodes(tx, program, [input]);
-    return { ok: true, data: { id: row.id, title: row.title, number: row.episodeNumber, pauta: row.pautaDocument } };
+    const occupied = await occupiedProductionDates(tx, program.id, today);
+    const [productionDate] = getProductionDates(program, today, occupied, 1);
+    if (!productionDate) return { ok: false, error: "O programa não tem uma próxima data de produção disponível." };
+    const [row] = await insertEpisodes(tx, program, [{ ...input, productionDate }]);
+    return { ok: true, data: { id: row.id, title: row.title, number: row.episodeNumber, pauta: row.pautaDocument, productionDate: row.productionDate } };
   });
 }
 
@@ -154,22 +170,12 @@ export async function createAlbumBatch(raw: z.infer<typeof batchInput>): Promise
   return db.transaction(async (tx) => {
     const [program] = await tx.select().from(programs).where(and(eq(programs.id, programId), eq(programs.ownerId, ownerId))).limit(1);
     if (!program?.weekdays.length) return { ok: false, error: "Selecione um programa com frequência semanal." };
-    const scheduled = await tx.select({ date: episodes.productionDate }).from(episodes).where(eq(episodes.programId, programId));
-    const taken = new Set(scheduled.map((item) => item.date));
-    const weekdays = new Set(program.weekdays);
-    const date = new Date(`${startDate > program.startDate ? startDate : program.startDate}T12:00:00Z`);
-    const topics: ScheduledTopic[] = [];
-    for (const album of albums) {
-      while (true) {
-        if (date.getUTCFullYear() > 9999) return { ok: false, error: "Escolha uma data inicial mais próxima." };
-        const day = date.toISOString().slice(0, 10);
-        const weekday = date.getUTCDay();
-        date.setUTCDate(date.getUTCDate() + 1);
-        if (!weekdays.has(weekday) || taken.has(day)) continue;
-        topics.push({ ...album, productionDate: day, topicType: "album", news: "", newsUrl: "" });
-        break;
-      }
-    }
+    const occupied = await occupiedProductionDates(tx, programId, startDate);
+    const dates = getProductionDates(program, startDate, occupied, albums.length);
+    if (dates.length < albums.length) return { ok: false, error: "Escolha uma data inicial mais próxima." };
+    const topics: ScheduledTopic[] = albums.map((album, index) => ({
+      ...album, productionDate: dates[index], topicType: "album", news: "", newsUrl: "",
+    }));
     const rows = await insertEpisodes(tx, program, topics);
     return { ok: true, data: { count: rows.length, firstDate: rows[0].productionDate } };
   });
