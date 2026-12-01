@@ -5,9 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { addDays, addMonths, endOfMonth, format, getDay, isSameDay, startOfMonth, startOfWeek } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { CalendarDays, ChevronLeft, ChevronRight, CircleHelp, Moon, Plus, Search, Settings2, Sun, X } from "lucide-react";
-import { createAlbumBatch, createEpisode, completeCurrentStage, type CreateEpisodeInput } from "@/features/episodes/actions";
+import { CalendarDays, ChevronLeft, ChevronRight, CircleHelp, Moon, Plus, Search, Settings2, Sun, Trash2, X } from "lucide-react";
+import { createAlbumBatch, createEpisode, completeCurrentStage, deleteEpisode, type CreateEpisodeInput } from "@/features/episodes/actions";
 import type { EditorialField } from "@/features/episodes/editorial-actions";
+import { retryEditorialJob } from "@/features/episodes/editorial-buffer-actions";
+import { defaultEditorialSettings, editorialStepLabels, hasUnrecordedPauta } from "@/features/episodes/editorial-buffer-types";
 import { getProductionDates } from "@/features/episodes/production-schedule";
 import type { ResearchSettings } from "@/features/episodes/research-settings";
 import { saveProgram, type CreateProgramInput } from "@/features/programs/actions";
@@ -67,8 +69,33 @@ export function CalendarWorkspace({ userName, researchFields, programs: initialP
     startTransition(() => {
       setPrograms(initialPrograms);
       setEpisodes(initialEpisodes);
+      setActiveEpisode((open) => open ? initialEpisodes.find(({ id }) => id === open.id) ?? open : null);
     });
   }, [initialPrograms, initialEpisodes, startTransition]);
+
+  const readyByProgram = useMemo(() => {
+    const ready = new Map<string, number>();
+    for (const episode of episodes) {
+      if (hasUnrecordedPauta(episode.stage, episode.editorialJob)) ready.set(episode.programId, (ready.get(episode.programId) ?? 0) + 1);
+    }
+    return ready;
+  }, [episodes]);
+  const hasEditorialWork = episodes.some(({ programId, editorialJob: job, stage }) => {
+    if (job?.status === "running") return true;
+    if (job?.status !== "queued") return false;
+    const program = programs.find(({ id }) => id === programId);
+    if (!program?.autoGenerate) return false;
+    return job.force || job.step !== "research" || ((stage === "pauta" || stage === "recording")
+      && (program.bufferTarget === 0 || (readyByProgram.get(programId) ?? 0) < program.bufferTarget));
+  });
+
+  useEffect(() => {
+    if (!hasEditorialWork) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") router.refresh();
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [hasEditorialWork, router]);
 
   function cycleTheme() {
     const themes = ["contrast-light", "light", "dark", "contrast"];
@@ -145,7 +172,7 @@ export function CalendarWorkspace({ userName, researchFields, programs: initialP
       const program = programs.find((item) => item.id === input.programId);
       const { productionDate } = result.data;
       if (program) {
-        const { id, title, number, pauta } = result.data;
+        const { id, title, number, pauta, queued } = result.data;
         setEpisodes((current) => [...current, {
           id,
           programId: program.id,
@@ -163,6 +190,7 @@ export function CalendarWorkspace({ userName, researchFields, programs: initialP
           description: "",
           mentioned: "",
           pauta,
+          editorialJob: queued ? { status: "queued", step: "research", force: false } : undefined,
           research: emptyResearch,
           publications: {},
           history: [{ stage: "pauta", enteredAt: new Date().toISOString(), completedAt: null }],
@@ -177,9 +205,25 @@ export function CalendarWorkspace({ userName, researchFields, programs: initialP
     });
   }
 
-  function onCompleteStage(episodeId: string) {
+  function onDeleteEpisode(episode: EpisodeCalendarItem) {
+    if (!window.confirm(`Excluir o episódio “${episode.title}” e seus dados do Audia?`)) return;
     startTransition(async () => {
-      const result = await completeCurrentStage(episodeId);
+      try {
+        const result = await deleteEpisode(episode.id);
+        if (!result.ok) { showToast(result.error); return; }
+        setEpisodes((current) => current.filter(({ id }) => id !== episode.id));
+        setActiveEpisode(null);
+        showToast("Episódio excluído.");
+        router.refresh();
+      } catch {
+        showToast("Não foi possível excluir o episódio.");
+      }
+    });
+  }
+
+  function onCompleteStage(episodeId: string, stage: EpisodeStage) {
+    startTransition(async () => {
+      const result = await completeCurrentStage(episodeId, stage);
       if (!result.ok) { showToast(result.error); return; }
       if (result.data) {
         const now = new Date().toISOString();
@@ -269,7 +313,12 @@ export function CalendarWorkspace({ userName, researchFields, programs: initialP
         {programs.map((program) => <button className="button-secondary" key={program.id} onClick={() => {
           setProgramToEdit(program);
           setModal("program");
-        }}>{program.name} <ChevronRight size={14} /></button>)}
+        }}><span>{program.name}</span>
+          {program.autoGenerate && program.bufferTarget > 0 && <small className="editorial-buffer-count">
+            {readyByProgram.get(program.id) ?? 0}/{program.bufferTarget} pautas no buffer
+          </small>}
+          <ChevronRight size={14} />
+        </button>)}
         <button className="button-primary" onClick={openNewProgram}>Criar programa</button>
       </div>
     </Modal>}
@@ -285,9 +334,11 @@ export function CalendarWorkspace({ userName, researchFields, programs: initialP
     {activeEpisode && <EpisodeDialogPanel
       key={activeEpisode.id}
       episode={activeEpisode}
+      automationEnabled={programs.find(({ id }) => id === activeEpisode.programId)?.autoGenerate ?? false}
       researchFields={researchFields}
       onClose={() => setActiveEpisode(null)}
-      onComplete={() => onCompleteStage(activeEpisode.id)}
+      onComplete={() => onCompleteStage(activeEpisode.id, activeEpisode.stage)}
+      onDelete={() => onDeleteEpisode(activeEpisode)}
       busy={busy}
       onChange={(update) => {
         const episodeId = activeEpisode.id;
@@ -332,6 +383,8 @@ function ProgramDialog({program,onClose,onSave,busy}:{program?:PodcastProgram;on
   const [weekdays,setWeekdays]=useState<number[]>(program?.weekdays ?? [1,3]);
   const [intro,setIntro]=useState(program?.intro ?? "");
   const [outro,setOutro]=useState(program?.outro ?? "");
+  const [autoGenerate, setAutoGenerate] = useState(program?.autoGenerate ?? defaultEditorialSettings.autoGenerate);
+  const [bufferTarget, setBufferTarget] = useState(String(program?.bufferTarget ?? defaultEditorialSettings.bufferTarget));
   const [blocks,setBlocks]=useState<{title:string;prompt:string}[]>(program?.blocks ?? []);
   const [error,setError]=useState("");
   const names=["Dom","Seg","Ter","Qua","Qui","Sex","Sáb"];
@@ -339,12 +392,22 @@ function ProgramDialog({program,onClose,onSave,busy}:{program?:PodcastProgram;on
     event.preventDefault();
     if(!weekdays.length){setError("Escolha pelo menos um dia da semana.");return}
     if(blocks.some((block)=>Boolean(block.title.trim())!==Boolean(block.prompt.trim()))){setError("Preencha o título e o prompt de cada bloco.");return}
-    onSave({name,startDate,weekdays,intro,outro,blocks:blocks.filter((block)=>block.title.trim()&&block.prompt.trim())});
+    onSave({name,startDate,weekdays,intro,outro,autoGenerate,bufferTarget:Number(bufferTarget),blocks:blocks.filter((block)=>block.title.trim()&&block.prompt.trim())});
   }
   return <Modal title={program ? "Editar programa" : "Novo programa"} kicker="Configuração do programa" onClose={onClose}><form className="dialog-form" onSubmit={submit}>
     <label>Nome do programa<input value={name} onChange={e=>setName(e.target.value)} placeholder="Ex.: Som de Fundo" required maxLength={100}/></label>
     <label>Início da programação<input type="date" value={startDate} onChange={e=>setStartDate(e.target.value)} required/></label>
     <fieldset><legend>Frequência semanal</legend><div className="day-picker">{names.map((day,index)=><label key={day} className={weekdays.includes(index)?"picked":""}><input type="checkbox" checked={weekdays.includes(index)} onChange={()=>setWeekdays(weekdays.includes(index)?weekdays.filter(item=>item!==index):[...weekdays,index])}/>{day}</label>)}</div></fieldset>
+    <fieldset className="program-automation">
+      <legend>Produção automática</legend>
+      <label className="program-automation-toggle"><input type="checkbox" role="switch" checked={autoGenerate}
+        onChange={(event) => setAutoGenerate(event.target.checked)} /> Gerar pesquisa, pauta e descrição</label>
+      <label>Pautas prontas no buffer
+        <input type="number" min={0} step={1} value={bufferTarget} disabled={!autoGenerate} required
+          onChange={(event) => setBufferTarget(event.target.value)} aria-describedby="buffer-target-help" />
+      </label>
+      <p className="dialog-hint" id="buffer-target-help">A fila repõe as pautas conforme você conclui as gravações. Use 0 para processar toda a fila.</p>
+    </fieldset>
     <label>Segway de abertura<textarea value={intro} onChange={e=>setIntro(e.target.value)} rows={3} placeholder="Texto que abre cada pauta…"/></label>
     <label>Segway de encerramento<textarea value={outro} onChange={e=>setOutro(e.target.value)} rows={3} placeholder="Texto que encerra cada pauta…"/></label>
     <div className="blocks-heading"><strong>Blocos da pauta</strong><button type="button" className="button-secondary" disabled={blocks.length>=30} onClick={()=>setBlocks([...blocks,{title:"",prompt:""}])}>＋ Adicionar bloco</button></div>
@@ -492,16 +555,22 @@ function AlbumBatchDialog({ programs, onClose, onSaved }: {
   </Modal>;
 }
 
-function EpisodeDialogPanel({ episode, researchFields, onClose, onComplete, busy, onChange }: {
+function EpisodeDialogPanel({ episode, automationEnabled, researchFields, onClose, onComplete, onDelete, busy, onChange }: {
   episode: EpisodeCalendarItem;
+  automationEnabled: boolean;
   researchFields: ResearchSettings["fields"];
   onClose: () => void;
   onComplete: () => void;
+  onDelete: () => void;
   busy: boolean;
   onChange: (update: (current: EpisodeCalendarItem) => EpisodeCalendarItem) => void;
 }) {
   const [tab, setTab] = useState("overview");
   const [overviewField, setOverviewField] = useState<"description" | "mentioned">("description");
+  const [retryMessage, setRetryMessage] = useState("");
+  const [retrying, startRetry] = useTransition();
+  const router = useRouter();
+  const job = episode.editorialJob;
   const stageIndex = stageOrder.indexOf(episode.stage);
   const currentStage = stageOrder[stageIndex] ?? "done";
   const tabs = [
@@ -520,6 +589,18 @@ function EpisodeDialogPanel({ episode, researchFields, onClose, onComplete, busy
       ? current
       : { ...current, assets: [...current.assets, asset] });
   }
+  function retry() {
+    startRetry(async () => {
+      setRetryMessage("");
+      try {
+        const result = await retryEditorialJob(episode.id);
+        if (!result.ok) setRetryMessage(result.error);
+        else router.refresh();
+      } catch {
+        setRetryMessage("Não foi possível retomar a etapa.");
+      }
+    });
+  }
 
   return <Modal title={episode.title} kicker={`${episode.programName} · Episódio ${String(episode.number).padStart(2, "0")}`} onClose={onClose} wide>
     <div className="detail-layout">
@@ -529,6 +610,14 @@ function EpisodeDialogPanel({ episode, researchFields, onClose, onComplete, busy
         </button>)}
       </nav>
       <div className="detail-content">
+        {job && <section className="editorial-job-status" aria-label="Produção automática">
+          <strong>{job.status === "ready" ? "Pesquisa, pauta e descrição disponíveis"
+            : `${editorialStepLabels[job.step]} · ${job.status === "running" ? "em andamento"
+              : job.status === "failed" ? "falhou" : automationEnabled ? "na fila" : "fila pausada"}`}</strong>
+          {job.error && <p className="dialog-hint">{job.error}</p>}
+          {job.status === "failed" && automationEnabled && <button type="button" className="button-secondary" disabled={retrying} onClick={retry}>Retomar etapa</button>}
+          {retryMessage && <p className="form-error" role="alert">{retryMessage}</p>}
+        </section>}
         {tab === "overview" && <>
           <p className="eyebrow">Ciclo de produção</p>
           <div className="stage-ruler">
@@ -550,7 +639,12 @@ function EpisodeDialogPanel({ episode, researchFields, onClose, onComplete, busy
               {episode.newsUrl && <a href={episode.newsUrl} target="_blank" rel="noreferrer">Abrir notícia de referência ↗</a>}
             </div>
           </div>
-          {stageIndex < 4 && <button className="button-primary complete-stage" onClick={onComplete} disabled={busy}>Concluir {stageLabels[currentStage]}</button>}
+          <div className="overview-actions">
+            {stageIndex < 4 && <button type="button" className="button-primary" onClick={onComplete} disabled={busy}>Concluir {stageLabels[currentStage]}</button>}
+            <button type="button" className="button-secondary episode-delete" onClick={onDelete} disabled={busy}>
+              <Trash2 size={15} aria-hidden="true" /> Excluir episódio
+            </button>
+          </div>
           <EpisodeDetailsForm episode={episode} onSaved={(patch) => onChange((current) => ({ ...current, ...patch }))} />
           <div className="episode-editor">
             <div className="topic-toggle">

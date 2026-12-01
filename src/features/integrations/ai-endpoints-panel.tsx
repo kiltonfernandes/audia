@@ -2,8 +2,9 @@
 
 import { useState, useTransition, type FormEvent } from "react";
 import { ArrowDown, ArrowUp, Plus, Zap } from "lucide-react";
-import { moveAiEndpoint, removeAiEndpoint, saveAiEndpoint, testAiEndpoint } from "./ai-endpoint-actions";
+import { moveAiEndpoint, removeAiEndpoint, saveAiEndpoint } from "./ai-endpoint-actions";
 import { openRouterChatEndpoint, type AiEndpoint, type AiEndpointKind } from "./ai-endpoint-types";
+import { useOpenRouterProgress } from "./openrouter-progress";
 
 type EditableEndpoint = Omit<AiEndpoint, "id" | "priority"> & { id?: string };
 type EndpointOrder = Pick<AiEndpoint, "id" | "priority">[];
@@ -65,6 +66,7 @@ function EndpointEditor({ initial, queuePosition, onSaved, onRemove }: {
   const [endpointUrl, setEndpointUrl] = useState(openRouterChatEndpoint);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [pending, startTransition] = useTransition();
+  const runAi = useOpenRouterProgress();
   const changed = !initial.id || model !== initial.model || endpointUrl !== openRouterChatEndpoint;
 
   function perform(action: () => Promise<void>) {
@@ -99,7 +101,7 @@ function EndpointEditor({ initial, queuePosition, onSaved, onRemove }: {
 
   function test(id: string) {
     perform(async () => {
-      const result = await testAiEndpoint(id);
+      const result = await runAi({ kind: "test", endpointId: id });
       setMessage(result.ok ? { text: "O endpoint respondeu ao teste." } : { text: result.error, error: true });
     });
   }

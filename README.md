@@ -112,12 +112,16 @@ Set `OPENROUTER_API_KEY` as a server-side secret in Vercel. In **Configurações
 
 Use **Pesquisar com IA** in **Pesquisa e insumos** to run the research queue and review the returned sources. Save the research to include it in the next pauta draft. The writing queue also handles episode descriptions and mentioned items.
 
+### Automatic editorial production
+
+Set **Produção automática** and the ready-pauta target under **Programas**. Vercel Workflow runs research, pauta, and description in the background and Turso checkpoints each step. New episodes are processed in production-date order until the program reaches its target of ready, unrecorded pautas. Completing a recording frees a place. Target `0` processes the whole queue. A theme change automatically prioritizes regeneration for the affected episode. The episode screen shows the current step and offers a retry if it fails. See [Vercel Workflows](https://vercel.com/docs/workflows).
+
 ### Snakepit workflows in Audia
 
 | Workflow | In Audia | Remaining work for feature parity |
 | --- | --- | --- |
 | Workspace and navigation | Calendar as the home screen, list and stage board, search, combined filters and grouping. | Operational totals and history with hierarchical period navigation. |
-| Programs and queue | Program setup, weekly cadence, segways, prompt blocks, album batches, news cards, theme and date editing, stage dates and Spotify-linked date protection. | Configurable elements and batch modes, program duplication and removal, extra editions, reserve items, queue buffers and refill, calendar restructuring, numbering and publication conflict reconciliation. |
+| Programs and queue | Program setup, weekly cadence, segways, prompt blocks, album batches, news cards, theme and date editing, stage dates, Spotify-linked date protection, ready-pauta buffer and refill. | Configurable elements and batch modes, program duplication and removal, extra editions, reserve items, calendar restructuring, numbering and publication conflict reconciliation. |
 | Editorial production | Editable pauta, description and mentions, AI drafts, Markdown preview and HTML export, research query, sources, editorial direction and fact sheet. | Suggested titles, manual next-pauta workflow, selective regeneration, async processing, checkpoints, prompt chains, content version history and package export. |
 | Images | Cover, logo, band and description cover, file uploads and public links, with insertion into the exported description. | Image lookup, cover templates, image composition and automatic cover generation. |
 | Recording | Microphone recording, local recovery, preview, download and raw attachment. | Voice processing in the recorder, timeline cuts and undo, transcript-assisted cleanup and automatic handoff to mastering. |
@@ -144,6 +148,13 @@ The self-contained design iterations remain under [`prototypes/`](prototypes/). 
 ## Change log
 
 Add each meaningful change at the top of this log, in release-note style, with its date and a concise summary.
+
+### 2026-11-30 — Background editorial production and OpenRouter progress
+
+- Added per-program automation and a ready-pauta buffer, with refill when recording is completed and regeneration when the theme changes.
+- Saved research, pauta, and description as separate background steps and added progress and recovery to the episode screen.
+- Added a shared progress dialog to manual OpenRouter research, writing, and endpoint tests.
+- Added episode deletion from the overview, with confirmation and buffer refill.
 
 ### 2026-11-30 — Episode research prompt settings
 

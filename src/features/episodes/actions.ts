@@ -3,6 +3,8 @@
 import { and, asc, eq, gte, max } from "drizzle-orm";
 import { z } from "zod";
 import { getCurrentUserId } from "@/server/auth/session";
+import { editorialRunKind, editorialTraceId, editorialTraces, enqueueEditorialEpisodes, getEditorialSettings } from "@/server/ai/editorial-buffer-store";
+import { startEditorialBuffer } from "@/server/ai/start-editorial-buffer";
 import { db } from "@/server/db";
 import { episodeAssets, episodePublications, episodeStageHistory, episodes, programBlocks, programs } from "@/server/db/schema";
 import type { ActionResult } from "@/features/programs/actions";
@@ -31,7 +33,7 @@ export async function updateEpisodeDetails(raw: z.infer<typeof editableEpisode>)
   const ownerId = await getCurrentUserId();
   if (!ownerId) return { ok: false, error: "Sua sessão expirou. Entre novamente." };
 
-  return db.transaction(async (tx) => {
+  const result = await db.transaction<ActionResult<{ title: string; queueProgram?: string }>>(async (tx) => {
     const [row] = await tx.select({ episode: episodes, program: programs }).from(episodes)
       .innerJoin(programs, eq(episodes.programId, programs.id))
       .where(and(eq(episodes.id, id), eq(episodes.ownerId, ownerId))).limit(1);
@@ -47,18 +49,31 @@ export async function updateEpisodeDetails(raw: z.infer<typeof editableEpisode>)
     }
     const theme = topicType === "album" ? `${band} — ${album}` : `Notícia: ${news}`;
     const title = `${row.program.name} · Ep. ${String(row.episode.episodeNumber).padStart(2, "0")} — ${theme}`;
-    await tx.update(episodes).set({
+    const topic = {
       topicType,
       band: topicType === "album" ? band : null,
       album: topicType === "album" ? album : null,
       news: topicType === "news" ? news : null,
       newsUrl: topicType === "news" ? newsUrl || null : null,
-      productionDate,
+    };
+    const changed = Object.entries(topic).some(([key, value]) => row.episode[key as keyof typeof topic] !== value);
+    await tx.update(episodes).set({
+      ...topic, productionDate,
       title,
       updatedAt: new Date(),
     }).where(eq(episodes.id, id));
-    return { ok: true, data: { title } };
+    const automation = changed && (await getEditorialSettings(row.program.id, tx)).autoGenerate;
+    if (automation) {
+      await enqueueEditorialEpisodes(tx, [id], true);
+    } else if (changed) {
+      const [existing] = await tx.select({ id: editorialTraces.traceId }).from(editorialTraces)
+        .where(eq(editorialTraces.traceId, editorialTraceId(id)));
+      if (existing) await enqueueEditorialEpisodes(tx, [id], true);
+    }
+    return { ok: true, data: { title, queueProgram: automation ? row.program.id : undefined } };
   });
+  if (result.ok && result.data?.queueProgram) await startEditorialBuffer(ownerId, result.data.queueProgram);
+  return result;
 }
 
 const createEpisodeInput = episodeInput.extend({ timeZone: z.string().min(1).max(100) });
@@ -66,7 +81,7 @@ export type CreateEpisodeInput = z.infer<typeof createEpisodeInput>;
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type ScheduledTopic = Omit<z.infer<typeof episodeInput>, "programId"> & { productionDate: string; coverUrl?: string };
-type CreatedEpisode = { id: string; title: string; number: number; pauta: string; productionDate: string };
+type CreatedEpisode = { id: string; title: string; number: number; pauta: string; productionDate: string; queued: boolean };
 
 async function occupiedProductionDates(tx: Transaction, programId: string, from: string) {
   const scheduled = await tx.select({ date: episodes.productionDate }).from(episodes)
@@ -116,7 +131,9 @@ async function insertEpisodes(tx: Transaction, program: typeof programs.$inferSe
     return url ? [{ id: crypto.randomUUID(), episodeId: row.id, kind: "cover" as const, url, createdAt: now, updatedAt: now }] : [];
   });
   if (covers.length) await tx.insert(episodeAssets).values(covers);
-  return rows;
+  const { autoGenerate } = await getEditorialSettings(program.id, tx);
+  if (autoGenerate) await enqueueEditorialEpisodes(tx, rows.map(({ id }) => id));
+  return { rows, queued: autoGenerate };
 }
 
 export async function createEpisode(raw: CreateEpisodeInput): Promise<ActionResult<CreatedEpisode>> {
@@ -139,15 +156,17 @@ export async function createEpisode(raw: CreateEpisodeInput): Promise<ActionResu
     return { ok: false, error: "O fuso horário informado é inválido." };
   }
 
-  return db.transaction(async (tx) => {
+  const result = await db.transaction<ActionResult<CreatedEpisode>>(async (tx) => {
     const [program] = await tx.select().from(programs).where(and(eq(programs.id, input.programId), eq(programs.ownerId, ownerId))).limit(1);
     if (!program) return { ok: false, error: "O programa selecionado não está disponível." };
     const occupied = await occupiedProductionDates(tx, program.id, today);
     const [productionDate] = getProductionDates(program, today, occupied, 1);
     if (!productionDate) return { ok: false, error: "O programa não tem uma próxima data de produção disponível." };
-    const [row] = await insertEpisodes(tx, program, [{ ...input, productionDate }]);
-    return { ok: true, data: { id: row.id, title: row.title, number: row.episodeNumber, pauta: row.pautaDocument, productionDate: row.productionDate } };
+    const { rows: [row], queued } = await insertEpisodes(tx, program, [{ ...input, productionDate }]);
+    return { ok: true, data: { id: row.id, title: row.title, number: row.episodeNumber, pauta: row.pautaDocument, productionDate: row.productionDate, queued } };
   });
+  if (result.ok && result.data?.queued) await startEditorialBuffer(ownerId, input.programId);
+  return result;
 }
 
 const batchInput = z.object({
@@ -167,7 +186,7 @@ export async function createAlbumBatch(raw: z.infer<typeof batchInput>): Promise
   if (!ownerId) return { ok: false, error: "Sua sessão expirou. Entre novamente." };
 
   const { programId, startDate, albums } = parsed.data;
-  return db.transaction(async (tx) => {
+  const result = await db.transaction<ActionResult<{ count: number; firstDate: string; queued: boolean }>>(async (tx) => {
     const [program] = await tx.select().from(programs).where(and(eq(programs.id, programId), eq(programs.ownerId, ownerId))).limit(1);
     if (!program?.weekdays.length) return { ok: false, error: "Selecione um programa com frequência semanal." };
     const occupied = await occupiedProductionDates(tx, programId, startDate);
@@ -176,38 +195,60 @@ export async function createAlbumBatch(raw: z.infer<typeof batchInput>): Promise
     const topics: ScheduledTopic[] = albums.map((album, index) => ({
       ...album, productionDate: dates[index], topicType: "album", news: "", newsUrl: "",
     }));
-    const rows = await insertEpisodes(tx, program, topics);
-    return { ok: true, data: { count: rows.length, firstDate: rows[0].productionDate } };
+    const { rows, queued } = await insertEpisodes(tx, program, topics);
+    return { ok: true, data: { count: rows.length, firstDate: rows[0].productionDate, queued } };
   });
+  if (result.ok && result.data?.queued) await startEditorialBuffer(ownerId, programId);
+  return result;
 }
 
 const stageOrder = ["pauta", "recording", "editing", "publication", "done"] as const;
 
-export async function completeCurrentStage(episodeId: string): Promise<ActionResult<{ nextStage: string }>> {
-  if (!z.string().uuid().safeParse(episodeId).success) return { ok: false, error: "Episódio inválido." };
+export async function completeCurrentStage(episodeId: string, expectedStage: typeof stageOrder[number]): Promise<ActionResult<{ nextStage: string }>> {
+  if (!z.uuid().safeParse(episodeId).success || !z.enum(stageOrder).safeParse(expectedStage).success) {
+    return { ok: false, error: "Confira o episódio e a etapa." };
+  }
   const ownerId = await getCurrentUserId();
   if (!ownerId) return { ok: false, error: "Sua sessão expirou. Entre novamente." };
-  const [episode] = await db.select().from(episodes).where(and(eq(episodes.id, episodeId), eq(episodes.ownerId, ownerId))).limit(1);
-  if (!episode) return { ok: false, error: "Episódio não encontrado." };
-  const currentStage = episode.currentStage;
-  const position = stageOrder.indexOf(currentStage);
-  if (currentStage === "done" || position < 0 || position >= stageOrder.length - 1) return { ok: false, error: "Todas as etapas já foram concluídas." };
+  const result = await db.transaction<ActionResult<{ nextStage: string; queueProgram?: string }>>(async (tx) => {
+    const [episode] = await tx.select().from(episodes).where(and(eq(episodes.id, episodeId), eq(episodes.ownerId, ownerId))).limit(1);
+    if (!episode) return { ok: false, error: "Episódio não encontrado." };
+    const currentStage = episode.currentStage;
+    if (currentStage !== expectedStage) return { ok: false, error: "A etapa já mudou. Atualize a ficha." };
+    const position = stageOrder.indexOf(currentStage);
+    if (currentStage === "done" || position < 0 || position >= stageOrder.length - 1) return { ok: false, error: "Todas as etapas já foram concluídas." };
 
-  const now = new Date();
-  await db.update(episodeStageHistory)
-    .set({ completedAt: now })
-    .where(and(eq(episodeStageHistory.episodeId, episode.id), eq(episodeStageHistory.stage, currentStage)));
-  const nextStage = stageOrder[position + 1];
-  await db.update(episodes).set({ currentStage: nextStage, updatedAt: now }).where(eq(episodes.id, episode.id));
-  if (nextStage !== "done") {
-    await db.insert(episodeStageHistory).values({
-      id: crypto.randomUUID(),
-      episodeId: episode.id,
-      stage: nextStage,
-      position: position + 1,
-      enteredAt: now,
-      completedAt: null,
-    });
-  }
-  return { ok: true, data: { nextStage } };
+    const now = new Date();
+    await tx.update(episodeStageHistory)
+      .set({ completedAt: now })
+      .where(and(eq(episodeStageHistory.episodeId, episode.id), eq(episodeStageHistory.stage, currentStage)));
+    const nextStage = stageOrder[position + 1];
+    await tx.update(episodes).set({ currentStage: nextStage, updatedAt: now }).where(eq(episodes.id, episode.id));
+    if (nextStage !== "done") {
+      await tx.insert(episodeStageHistory).values({
+        id: crypto.randomUUID(), episodeId: episode.id, stage: nextStage, position: position + 1, enteredAt: now, completedAt: null,
+      });
+    }
+    const refill = currentStage === "recording" && (await getEditorialSettings(episode.programId, tx)).autoGenerate;
+    return { ok: true, data: { nextStage, queueProgram: refill ? episode.programId : undefined } };
+  });
+  if (result.ok && result.data?.queueProgram) await startEditorialBuffer(ownerId, result.data.queueProgram);
+  return result;
+}
+
+export async function deleteEpisode(episodeId: string): Promise<ActionResult> {
+  const ownerId = await getCurrentUserId();
+  if (!ownerId || !z.uuid().safeParse(episodeId).success) return { ok: false, error: "Episódio indisponível." };
+
+  const removed = await db.transaction(async (tx) => {
+    const [episode] = await tx.delete(episodes).where(and(eq(episodes.id, episodeId), eq(episodes.ownerId, ownerId)))
+      .returning({ programId: episodes.programId });
+    if (!episode) return null;
+    await tx.delete(editorialTraces)
+      .where(and(eq(editorialTraces.traceId, editorialTraceId(episodeId)), eq(editorialTraces.runKind, editorialRunKind)));
+    return { ...episode, ...(await getEditorialSettings(episode.programId, tx)) };
+  });
+  if (!removed) return { ok: false, error: "Episódio não encontrado." };
+  if (removed.autoGenerate) await startEditorialBuffer(ownerId, removed.programId);
+  return { ok: true };
 }

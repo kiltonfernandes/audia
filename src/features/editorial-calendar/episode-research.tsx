@@ -1,9 +1,9 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { generateEpisodeResearch } from "@/features/episodes/ai-actions";
 import { saveEpisodeResearch } from "@/features/episodes/editorial-actions";
 import { enabledResearchInputs, researchFields, type ResearchSettings } from "@/features/episodes/research-settings";
+import { useOpenRouterProgress } from "@/features/integrations/openrouter-progress";
 import type { EpisodeCalendarItem, EpisodeResearchDraft } from "./types";
 
 export function EpisodeResearchPanel({ episode, fields, onSave }: {
@@ -12,9 +12,15 @@ export function EpisodeResearchPanel({ episode, fields, onSave }: {
   onSave: (research: EpisodeResearchDraft) => void;
 }) {
   const [draft, setDraft] = useState(episode.research);
+  const [lastSaved, setLastSaved] = useState(episode.research);
   const [message, setMessage] = useState("");
   const [generated, setGenerated] = useState<{ content: string; sources: string[] } | null>(null);
   const [pending, startTransition] = useTransition();
+  const runAi = useOpenRouterProgress();
+  if (lastSaved.revision !== episode.research.revision) {
+    setLastSaved(episode.research);
+    if (draft === lastSaved) setDraft(episode.research);
+  }
   const search = (fields.searchQuery && draft.searchQuery.trim()) || episode.topic;
   const canAddNotes = fields.researchNotes;
   const canAddSources = fields.sources && !!generated?.sources.length;
@@ -43,7 +49,8 @@ export function EpisodeResearchPanel({ episode, fields, onSave }: {
       setMessage("");
       setGenerated(null);
       try {
-        const result = await generateEpisodeResearch({
+        const result = await runAi({
+          kind: "research",
           episodeId: episode.id,
           inputs: enabledResearchInputs(fields, draft),
         });
@@ -51,7 +58,7 @@ export function EpisodeResearchPanel({ episode, fields, onSave }: {
           setMessage(result.ok ? "O modelo retornou a pesquisa vazia." : result.error);
           return;
         }
-        setGenerated(result.data);
+        setGenerated({ ...result.data, sources: result.data.sources ?? [] });
       } catch {
         setMessage("Não foi possível consultar a fila de pesquisa.");
       }

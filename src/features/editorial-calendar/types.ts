@@ -1,5 +1,7 @@
+import type { EditorialJob, EditorialSettings } from "@/features/episodes/editorial-buffer-types";
+
 export type ProgramBlock = { id: string; title: string; prompt: string };
-export type PodcastProgram = {
+export type PodcastProgram = EditorialSettings & {
   id: string;
   name: string;
   startDate: string;
@@ -44,6 +46,7 @@ export type EpisodeCalendarItem = {
   description: string;
   mentioned: string;
   pauta: string;
+  editorialJob?: EditorialJob;
   research: EpisodeResearchDraft;
   publications: Record<string, string>;
   history: { stage: string; enteredAt: string | null; completedAt: string | null }[];

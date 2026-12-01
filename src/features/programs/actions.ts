@@ -3,6 +3,8 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getCurrentUserId } from "@/server/auth/session";
+import { saveEditorialSettings } from "@/server/ai/editorial-buffer-store";
+import { startEditorialBuffer } from "@/server/ai/start-editorial-buffer";
 import { db } from "@/server/db";
 import { programBlocks, programs } from "@/server/db/schema";
 
@@ -12,6 +14,8 @@ const programInput = z.object({
   weekdays: z.array(z.number().int().min(0).max(6)).min(1).max(7),
   intro: z.string().max(5000),
   outro: z.string().max(5000),
+  autoGenerate: z.boolean(),
+  bufferTarget: z.number().int().nonnegative(),
   blocks: z.array(z.object({ title: z.string().trim().min(1).max(100), prompt: z.string().trim().min(1).max(5000) })).max(30),
 });
 
@@ -28,10 +32,10 @@ export async function saveProgram(raw: CreateProgramInput, programId?: string): 
 
   const now = new Date();
   const id = programId ?? crypto.randomUUID();
-  const { blocks, weekdays, ...details } = parsed.data;
+  const { blocks, weekdays, autoGenerate, bufferTarget, ...details } = parsed.data;
   const values = { ...details, weekdays: [...new Set(weekdays)].sort((a, b) => a - b), updatedAt: now };
 
-  return db.transaction(async (tx) => {
+  const result = await db.transaction<ActionResult<{ id: string; name: string }>>(async (tx) => {
     if (programId) {
       const [updated] = await tx.update(programs).set(values)
         .where(and(eq(programs.id, id), eq(programs.ownerId, ownerId))).returning({ id: programs.id });
@@ -43,6 +47,9 @@ export async function saveProgram(raw: CreateProgramInput, programId?: string): 
     if (blocks.length) await tx.insert(programBlocks).values(blocks.map((block, position) => ({
       ...block, id: crypto.randomUUID(), programId: id, position, createdAt: now, updatedAt: now,
     })));
+    await saveEditorialSettings(tx, id, details.startDate, { autoGenerate, bufferTarget });
     return { ok: true, data: { id, name: values.name } };
   });
+  if (result.ok && programId && autoGenerate) await startEditorialBuffer(ownerId, id);
+  return result;
 }

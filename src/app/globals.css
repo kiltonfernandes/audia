@@ -42,6 +42,22 @@ html,body{min-height:100%;margin:0}body{background:var(--bg);color:var(--ink);fo
 .settings-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 14px 0 20px; }
 .settings-tabs a { padding: 8px 12px; border-radius: 8px; color: var(--muted); font-size: 12px; font-weight: 650; }
 .settings-tabs a[aria-current="page"] { background: var(--accent-soft); color: var(--accent-strong); }
+.ai-progress-dialog { position: fixed; inset: 0; margin: auto; width: min(calc(100% - 24px), 440px); color: var(--ink); }
+.ai-progress-dialog::backdrop { background: rgb(12 15 22 / .55); }
+.ai-progress-steps { display: grid; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.ai-progress-steps li { display: flex; align-items: center; gap: 9px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font-size: 12px; }
+.ai-progress-steps li[data-state="current"] { color: var(--accent-strong); border-color: var(--accent); background: var(--accent-soft); font-weight: 700; }
+.ai-progress-steps li[data-state="done"], .ai-progress-steps li[data-state="error"] { color: var(--ink); }
+.ai-progress-feedback { margin: 12px 0; overflow-wrap: anywhere; }
+.program-automation { display: grid; gap: 8px; }
+.program-automation .program-automation-toggle { display: flex; align-items: center; gap: 8px; }
+.program-automation-toggle input[type="checkbox"] { flex: none; width: 16px; height: 16px; min-height: 0; accent-color: var(--accent-strong); }
+.editorial-buffer-count { margin-left: auto; color: var(--muted); font-size: 10px; }
+.editorial-job-status { display: grid; justify-items: start; gap: 7px; padding: 10px; margin-bottom: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 12px; overflow-wrap: anywhere; }
+.overview-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+.overview-actions .episode-delete { margin-left: auto; }
+.episode-delete:hover { border-color: currentColor; }
+@media (prefers-reduced-motion: reduce) { .ai-progress-dialog .spin { animation: none; } }
 .research-field-settings { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .research-field-settings legend { padding: 0; margin-bottom: 4px; font-size: 13px; font-weight: 700; }
 .research-field-settings .setup-copy { margin-bottom: 6px; }

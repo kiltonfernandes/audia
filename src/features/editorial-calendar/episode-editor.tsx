@@ -1,10 +1,11 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
-import { draftEditorialText, saveEditorialText, saveEpisodeImageLink, saveEpisodePublication, type EditorialField } from "@/features/episodes/editorial-actions";
-import { generateEpisodePauta } from "@/features/episodes/ai-actions";
+import { saveEditorialText, saveEpisodeImageLink, saveEpisodePublication, type EditorialField } from "@/features/episodes/editorial-actions";
+import { useOpenRouterProgress } from "@/features/integrations/openrouter-progress";
 import { updateEpisodeDetails } from "@/features/episodes/actions";
 import type { EpisodeCalendarItem } from "./types";
 
@@ -67,9 +68,15 @@ export function EpisodeTextEditor({ episode, field, onChange }: {
   onChange: (field: EditorialField, content: string) => void;
 }) {
   const [text, setText] = useState(episode[field]);
+  const [lastSaved, setLastSaved] = useState(episode[field]);
   const [preview, setPreview] = useState(false);
   const [message, setMessage] = useState("");
   const [pending, startTransition] = useTransition();
+  const runAi = useOpenRouterProgress();
+  if (lastSaved !== episode[field]) {
+    setLastSaved(episode[field]);
+    if (text === lastSaved) setText(episode[field]);
+  }
   const hasChanges = text !== episode[field];
   const html = preview ? editorialHtml(text) : "";
 
@@ -92,7 +99,7 @@ export function EpisodeTextEditor({ episode, field, onChange }: {
     startTransition(async () => {
       setMessage("");
       try {
-        const result = field === "pauta" ? await generateEpisodePauta(episode.id) : await draftEditorialText(episode.id, field);
+        const result = await runAi({ kind: field, episodeId: episode.id });
         if (!result.ok || !result.data) {
           setMessage(result.ok ? "A geração voltou vazia." : result.error);
           return;
@@ -157,6 +164,7 @@ export function EpisodeDetailsForm({ episode, onSaved }: {
   const [newsUrl, setNewsUrl] = useState(episode.newsUrl ?? "");
   const [message, setMessage] = useState("");
   const [pending, startTransition] = useTransition();
+  const router = useRouter();
   const spotify = Boolean(episode.publications.spotify);
 
   function save(event: React.FormEvent) {
@@ -177,6 +185,7 @@ export function EpisodeDetailsForm({ episode, onSaved }: {
           date,
         });
         setMessage("Episódio atualizado.");
+        router.refresh();
       } catch {
         setMessage("Não foi possível atualizar o episódio.");
       }

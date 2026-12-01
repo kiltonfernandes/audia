@@ -4,7 +4,6 @@ import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getCurrentUserId } from "@/server/auth/session";
 import { endpointFields, endpointOrder } from "@/server/ai/endpoints";
-import { requestOpenRouter } from "@/server/ai/openrouter";
 import { db } from "@/server/db";
 import { aiEndpoints } from "@/server/db/schema";
 import { normalizeOpenRouterEndpoint, type AiEndpoint } from "./ai-endpoint-types";
@@ -80,18 +79,4 @@ export async function removeAiEndpoint(id: string) {
     .where(and(eq(aiEndpoints.id, id), eq(aiEndpoints.ownerId, ownerId))).returning({ id: aiEndpoints.id });
   if (!removed) return { ok: false as const, error: "Endpoint indisponível." };
   return { ok: true as const };
-}
-
-export async function testAiEndpoint(id: string) {
-  const ownerId = await getCurrentUserId();
-  if (!ownerId || !z.uuid().safeParse(id).success) return { ok: false as const, error: "Endpoint indisponível." };
-  const [endpoint] = await db.select(endpointFields).from(aiEndpoints)
-    .where(and(eq(aiEndpoints.id, id), eq(aiEndpoints.ownerId, ownerId))).limit(1);
-  if (!endpoint) return { ok: false as const, error: "Endpoint indisponível." };
-  try {
-    await requestOpenRouter(endpoint.model, "Responda somente com a palavra OK.", "test", 18_000);
-    return { ok: true as const };
-  } catch (error) {
-    return { ok: false as const, error: error instanceof Error ? error.message : "Não foi possível testar o endpoint." };
-  }
 }
