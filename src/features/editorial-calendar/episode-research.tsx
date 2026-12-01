@@ -9,7 +9,7 @@ import type { EpisodeCalendarItem, EpisodeResearchDraft } from "./types";
 export function EpisodeResearchPanel({ episode, fields, onSave }: {
   episode: EpisodeCalendarItem;
   fields: ResearchSettings["fields"];
-  onSave: (research: EpisodeResearchDraft) => void;
+  onSave: (research: EpisodeResearchDraft, titlePatch?: Pick<EpisodeCalendarItem, "title" | "pauta">) => void;
 }) {
   const [draft, setDraft] = useState(episode.research);
   const [lastSaved, setLastSaved] = useState(episode.research);
@@ -35,8 +35,9 @@ export function EpisodeResearchPanel({ episode, fields, onSave }: {
           setMessage(result.ok ? "O Audia não retornou a pesquisa." : result.error);
           return;
         }
-        setDraft(result.data);
-        onSave(result.data);
+        const { titlePatch, ...research } = result.data;
+        setDraft(research);
+        onSave(research, titlePatch);
         setMessage("Pesquisa salva. Os insumos serão usados na próxima geração da pauta.");
       } catch {
         setMessage("Não foi possível salvar a pesquisa.");

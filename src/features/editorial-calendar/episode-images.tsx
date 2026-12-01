@@ -20,6 +20,17 @@ type Assets = EpisodeCalendarItem["assets"];
 const descriptionFields = ["description_logo", "description_band", "description_cover"] as const;
 const publicUrl = /^https?:\/\//i;
 
+function savedCoverUrl(assets: Assets) {
+  const latest = assets.filter((asset) => asset.kind === "cover" && !asset.publicUrl)
+    .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))[0];
+  return latest ? `/api/storage/download?assetId=${latest.id}&redirect=1` : "";
+}
+
+export function SavedEpisodeCover({ assets }: { assets: Assets }) {
+  const source = savedCoverUrl(assets);
+  return source ? <CoverPreview key={source} source={source} sidebar /> : null;
+}
+
 export function EpisodeImagesPanel({ episode, settings, onAssetsChanged }: {
   episode: EpisodeCalendarItem;
   settings: CoverSettings;
@@ -35,9 +46,7 @@ export function EpisodeImagesPanel({ episode, settings, onAssetsChanged }: {
   const [preview, setPreview] = useState("");
   const [message, setMessage] = useState<{ text: string; error?: boolean }>();
   const [pending, startTransition] = useTransition();
-  const latestFile = episode.assets.filter((asset) => asset.kind === "cover" && !asset.publicUrl)
-    .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))[0];
-  const fileUrl = latestFile ? `/api/storage/download?assetId=${latestFile.id}&redirect=1` : "";
+  const fileUrl = savedCoverUrl(episode.assets);
   const image = preview || fileUrl || storedSource;
   const source = links.cover.trim();
   const canGenerate = publicUrl.test(source) && URL.canParse(source);
@@ -104,7 +113,7 @@ export function EpisodeImagesPanel({ episode, settings, onAssetsChanged }: {
       <CoverPreview key={image} source={image} />
       <div className="editor-toolbar">
         <button type="button" className="button-primary" onClick={generate} disabled={pending || !canGenerate}>
-          <ImagePlus size={16} aria-hidden="true" /> {preview || latestFile ? "Gerar nova capa" : "Gerar capa"}
+          <ImagePlus size={16} aria-hidden="true" /> {preview || fileUrl ? "Gerar nova capa" : "Gerar capa"}
         </button>
         {(preview || fileUrl) && <a className="button-secondary" href={preview || `${fileUrl}&download=1`} download={episodeCoverFileName(episode)}>
           <Download size={16} aria-hidden="true" /> Baixar capa
@@ -129,11 +138,13 @@ export function EpisodeImagesPanel({ episode, settings, onAssetsChanged }: {
   </form>;
 }
 
-function CoverPreview({ source }: { source: string }) {
+function CoverPreview({ source, sidebar = false }: { source: string; sidebar?: boolean }) {
   const [broken, setBroken] = useState(false);
-  return <div className="cover-preview">
+  if (sidebar && broken) return null;
+  return <div className={sidebar ? "cover-preview detail-cover" : "cover-preview"}>
     {source && !broken
-      ? <Image src={source} alt="Prévia da capa do episódio" unoptimized width={176} height={176} referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+      ? <Image src={source} alt={sidebar ? "Capa do episódio" : "Prévia da capa do episódio"}
+          unoptimized width={176} height={176} referrerPolicy="no-referrer" onError={() => setBroken(true)} />
       : <span>{broken ? "A capa não carregou" : "Sem capa"}</span>}
   </div>;
 }

@@ -52,7 +52,7 @@ export default async function HomePage() {
       weekdays: program.weekdays,
       intro: program.intro,
       outro: program.outro,
-      ...(automation.get(program.id) ?? { ...defaultEditorialSettings, coverSettings: defaultCoverSettings }),
+      ...(automation.get(program.id) ?? { ...defaultEditorialSettings, coverSettings: defaultCoverSettings, titleTemplate: "" }),
       blocks: blocks.filter((block) => block.programId === program.id)
         .sort((a, b) => a.position - b.position)
         .map(({ id, title, prompt }) => ({ id, title, prompt })),

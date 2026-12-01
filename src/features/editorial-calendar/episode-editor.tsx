@@ -62,6 +62,26 @@ function descriptionHtml(text: string, episode: EpisodeCalendarItem) {
   return body.innerHTML;
 }
 
+async function copyToClipboard(value: string) {
+  try {
+    await navigator.clipboard.writeText(value);
+  } catch {
+    const previous = document.activeElement;
+    const area = document.createElement("textarea");
+    area.value = value;
+    area.readOnly = true;
+    area.className = "clipboard-fallback";
+    document.body.append(area);
+    try {
+      area.select();
+      if (!document.execCommand("copy")) throw new Error("Área de transferência indisponível.");
+    } finally {
+      area.remove();
+      if (previous instanceof HTMLElement) previous.focus();
+    }
+  }
+}
+
 export function EpisodeTextEditor({ episode, field, onChange }: {
   episode: EpisodeCalendarItem;
   field: EditorialField;
@@ -116,7 +136,7 @@ export function EpisodeTextEditor({ episode, field, onChange }: {
   async function copy(format: "text" | "html") {
     try {
       const source = format === "text" ? text : field === "description" ? descriptionHtml(text, episode) : editorialHtml(text);
-      await navigator.clipboard.writeText(source);
+      await copyToClipboard(source);
       setMessage(format === "html" ? "Código HTML copiado." : "Texto copiado.");
     } catch {
       setMessage("Não foi possível acessar a área de transferência.");

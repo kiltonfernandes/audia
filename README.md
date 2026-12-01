@@ -149,6 +149,13 @@ The self-contained design iterations remain under [`prototypes/`](prototypes/). 
 
 Add each meaningful change at the top of this log, in release-note style, with its date and a concise summary.
 
+### 2026-11-30 — Episode cover in the sidebar
+
+- Display the latest saved episode cover above the first tab and keep it visible across the episode details.
+- Configure title templates per program with episode, program, date, and technical-sheet genre variables.
+- Added a program logo picker, cover mode, and color swatches to the program settings.
+- Added a clipboard fallback for copying the episode description as HTML.
+
 ### 2026-11-30 — Episode covers and description images
 
 - Added the Heavynauta cover workflow with image search, source URL, preview, 3,000 × 3,000 PNG generation, storage, and download.

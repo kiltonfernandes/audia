@@ -4,9 +4,11 @@ import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import type { EpisodeResearchDraft } from "@/features/editorial-calendar/types";
 import { imageLink } from "./cover-settings";
+import { episodeTitle, genreFromFactSheet, syncPautaTitle, titleUsesGenre } from "./episode-title";
+import { getEditorialSettings } from "@/server/ai/editorial-buffer-store";
 import { getCurrentUserId } from "@/server/auth/session";
 import { db } from "@/server/db";
-import { episodeAssets, episodePublications, episodeResearch, episodes } from "@/server/db/schema";
+import { episodeAssets, episodePublications, episodeResearch, episodes, programs } from "@/server/db/schema";
 import type { ActionResult } from "@/features/programs/actions";
 
 const editorialField = z.enum(["description", "mentioned", "pauta"]);
@@ -35,7 +37,9 @@ const researchInput = z.object({
   revision: z.number().int().nonnegative().nullable(),
 });
 
-export async function saveEpisodeResearch(raw: z.infer<typeof researchInput>): Promise<ActionResult<EpisodeResearchDraft>> {
+export async function saveEpisodeResearch(raw: z.infer<typeof researchInput>): Promise<ActionResult<EpisodeResearchDraft & {
+  titlePatch?: { title: string; pauta: string };
+}>> {
   const parsed = researchInput.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "Revise o tamanho dos campos de pesquisa." };
   const ownerId = await getCurrentUserId();
@@ -43,9 +47,10 @@ export async function saveEpisodeResearch(raw: z.infer<typeof researchInput>): P
   const { episodeId, revision, ...fields } = parsed.data;
 
   return db.transaction(async (tx) => {
-    const [episode] = await tx.select({ id: episodes.id }).from(episodes)
+    const [row] = await tx.select({ episode: episodes, programName: programs.name }).from(episodes)
+      .innerJoin(programs, eq(episodes.programId, programs.id))
       .where(and(eq(episodes.id, episodeId), eq(episodes.ownerId, ownerId))).limit(1);
-    if (!episode) return { ok: false, error: "Episódio não encontrado." };
+    if (!row) return { ok: false, error: "Episódio não encontrado." };
     const [existing] = await tx.select({ updatedAt: episodeResearch.updatedAt }).from(episodeResearch)
       .where(eq(episodeResearch.episodeId, episodeId)).limit(1);
     const latest = existing?.updatedAt.getTime() ?? null;
@@ -54,7 +59,17 @@ export async function saveEpisodeResearch(raw: z.infer<typeof researchInput>): P
     const values = { ...fields, updatedAt };
     await tx.insert(episodeResearch).values({ episodeId, ...values })
       .onConflictDoUpdate({ target: episodeResearch.episodeId, set: values });
-    return { ok: true, data: { ...fields, revision: updatedAt.getTime() } };
+    const { episode, programName } = row;
+    const { titleTemplate } = await getEditorialSettings(episode.programId, tx);
+    const result: EpisodeResearchDraft = { ...fields, revision: updatedAt.getTime() };
+    if (!titleUsesGenre(titleTemplate)) return { ok: true, data: result };
+
+    const title = episodeTitle(titleTemplate, { ...episode, programName, genre: genreFromFactSheet(fields.factSheet) });
+    if (title === episode.title) return { ok: true, data: result };
+    const pauta = syncPautaTitle(episode.pautaDocument, episode.title, title);
+    await tx.update(episodes).set({ title, pautaDocument: pauta, updatedAt })
+      .where(and(eq(episodes.id, episodeId), eq(episodes.ownerId, ownerId)));
+    return { ok: true, data: { ...result, titlePatch: { title, pauta } } };
   });
 }
 

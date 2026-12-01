@@ -46,11 +46,24 @@ html,body{min-height:100%;margin:0}body{background:var(--bg);color:var(--ink);fo
 .episode-cover-card { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; }
 .cover-preview { display: grid; place-items: center; width: 176px; aspect-ratio: 1; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface); color: var(--muted); font-size: 12px; }
 .cover-preview img { width: 100%; height: 100%; object-fit: cover; }
+.clipboard-fallback { position: fixed; inset: 0 auto auto 0; opacity: 0; pointer-events: none; }
+.detail-cover { width: min(100%, 150px); margin: 0 auto 12px; }
+@media (max-width: 650px) {
+  .detail-cover { grid-column: 1 / -1; width: 72px; margin: 0 auto 6px; }
+  .detail-layout:has(.detail-cover) .detail-content { max-height: calc(68vh - 82px); }
+}
 .cover-source-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
 .description-images { display: grid; gap: 10px; min-width: 0; }
-.program-cover-settings { display: grid; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.program-cover-settings, .program-title-settings { display: grid; min-width: 0; gap: 10px; }
 .program-cover-settings summary { cursor: pointer; font-weight: 700; }
-.program-cover-settings[open] > :not(summary) { margin-top: 10px; }
+.program-cover-settings details[open] > label { margin-top: 8px; }
+.cover-field-label { display: block; margin-bottom: 5px; font-size: 11px; }
+.program-logo-preview { border-radius: 6px; object-fit: contain; background: var(--panel); }
+.program-cover-colors { display: flex; flex-wrap: wrap; padding: 3px; gap: 8px; }
+.program-cover-colors button { width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 5px; }
+.program-cover-colors button[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: 2px; }
+.program-cover-colors button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+#program-title-variables { display: flex; flex-wrap: wrap; gap: 4px 8px; overflow-wrap: anywhere; }
 @media (max-width: 480px) { .cover-source-row { grid-template-columns: 1fr; justify-items: start; } .cover-source-row > label { width: 100%; } }
 .ai-progress-dialog { position: fixed; inset: 0; margin: auto; width: min(calc(100% - 24px), 440px); color: var(--ink); }
 .ai-progress-dialog::backdrop { background: rgb(12 15 22 / .55); }

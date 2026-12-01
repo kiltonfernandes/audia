@@ -11,6 +11,7 @@ export type PodcastProgram = EditorialSettings & {
   outro: string;
   blocks: ProgramBlock[];
   coverSettings: CoverSettings;
+  titleTemplate: string;
 };
 export type EpisodeStage = "pauta" | "recording" | "editing" | "publication" | "done";
 export type EpisodeResearchDraft = {

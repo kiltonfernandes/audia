@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { coverSettingsSchema, defaultCoverSettings, type CoverSettings } from "@/features/episodes/cover-settings";
 import { defaultEditorialSettings, type EditorialJob, type EditorialSettings } from "@/features/episodes/editorial-buffer-types";
 import { db } from "@/server/db";
@@ -11,6 +11,8 @@ export type EditorialTransaction = Parameters<Parameters<typeof db.transaction>[
 export const editorialRunKind = "audia-editorial";
 export const editorialTraces = snakepitPipelineTraces;
 const programQueueId = (programId: string) => `audia-program:${programId}`;
+const titleTemplateField = sql<string | null>`json_extract(${snakepitEditorialQueues.promptsOverride}, '$.audia_title_template')`;
+type ProgramEditorialSettings = EditorialSettings & { titleTemplate: string };
 const coverFields = {
   coverLabel: snakepitEditorialQueues.coverLabel,
   coverColor: snakepitEditorialQueues.coverColor,
@@ -31,32 +33,46 @@ export function editorialJob(row: typeof editorialTraces.$inferSelect): Editoria
   };
 }
 
-export async function getEditorialSettings(programId: string, database: typeof db | EditorialTransaction = db): Promise<EditorialSettings> {
+export async function getEditorialSettings(programId: string, database: typeof db | EditorialTransaction = db): Promise<ProgramEditorialSettings> {
   const [row] = await database.select({
     autoGenerate: snakepitEditorialQueues.autoGenerate, bufferTarget: snakepitEditorialQueues.bufferReadyTarget,
+    titleTemplate: titleTemplateField,
   }).from(snakepitEditorialQueues).where(eq(snakepitEditorialQueues.id, programQueueId(programId)));
-  return row ?? defaultEditorialSettings;
+  return { ...(row ?? defaultEditorialSettings), titleTemplate: row?.titleTemplate ?? "" };
 }
 
 export async function saveEditorialSettings(
   tx: EditorialTransaction, programId: string, startDate: string, settings: EditorialSettings, cover?: CoverSettings,
+  titleTemplate?: string,
 ) {
   const values = { startDate, autoGenerate: settings.autoGenerate, bufferReadyTarget: settings.bufferTarget, updatedAt: new Date(), ...cover };
-  await tx.insert(snakepitEditorialQueues).values({ id: programQueueId(programId), ...values })
-    .onConflictDoUpdate({ target: snakepitEditorialQueues.id, set: values });
+  await tx.insert(snakepitEditorialQueues).values({
+    id: programQueueId(programId), ...values, promptsOverride: titleTemplate === undefined ? undefined : { audia_title_template: titleTemplate },
+  }).onConflictDoUpdate({
+    target: snakepitEditorialQueues.id,
+    set: {
+      ...values,
+      ...(titleTemplate === undefined ? {} : {
+        promptsOverride: sql`json_set(${snakepitEditorialQueues.promptsOverride}, '$.audia_title_template', ${titleTemplate})`,
+      }),
+    },
+  });
 }
 
 export async function listEditorialSettings(programIds: string[]) {
-  if (!programIds.length) return new Map<string, EditorialSettings & { coverSettings: CoverSettings }>();
+  if (!programIds.length) return new Map<string, ProgramEditorialSettings & { coverSettings: CoverSettings }>();
   const rows = await db.select({
     id: snakepitEditorialQueues.id,
     autoGenerate: snakepitEditorialQueues.autoGenerate,
     bufferTarget: snakepitEditorialQueues.bufferReadyTarget,
+    titleTemplate: titleTemplateField,
     ...coverFields,
   }).from(snakepitEditorialQueues).where(inArray(snakepitEditorialQueues.id, programIds.map(programQueueId)));
-  return new Map(rows.map(({ id, autoGenerate, bufferTarget, ...cover }) => {
+  return new Map(rows.map(({ id, autoGenerate, bufferTarget, titleTemplate, ...cover }) => {
     const parsed = coverSettingsSchema.safeParse({ ...cover, logoUrl: cover.logoUrl ?? "" });
-    return [id.slice("audia-program:".length), { autoGenerate, bufferTarget, coverSettings: parsed.success ? parsed.data : defaultCoverSettings }];
+    return [id.slice("audia-program:".length), {
+      autoGenerate, bufferTarget, titleTemplate: titleTemplate ?? "", coverSettings: parsed.success ? parsed.data : defaultCoverSettings,
+    }];
   }));
 }
 

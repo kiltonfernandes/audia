@@ -6,9 +6,10 @@ import { getCurrentUserId } from "@/server/auth/session";
 import { editorialRunKind, editorialTraceId, editorialTraces, enqueueEditorialEpisodes, getEditorialSettings } from "@/server/ai/editorial-buffer-store";
 import { startEditorialBuffer } from "@/server/ai/start-editorial-buffer";
 import { db } from "@/server/db";
-import { episodeAssets, episodePublications, episodeStageHistory, episodes, programBlocks, programs } from "@/server/db/schema";
+import { episodeAssets, episodePublications, episodeResearch, episodeStageHistory, episodes, programBlocks, programs } from "@/server/db/schema";
 import type { ActionResult } from "@/features/programs/actions";
 import { getProductionDates } from "./production-schedule";
+import { episodeTitle, genreFromFactSheet, syncPautaTitle, titleUsesGenre } from "./episode-title";
 
 const episodeInput = z.object({
   programId: z.string().uuid(),
@@ -47,8 +48,10 @@ export async function updateEpisodeDetails(raw: z.infer<typeof editableEpisode>)
         return { ok: false, error: "Escolha uma data a partir do início e dentro da frequência do programa." };
       }
     }
-    const theme = topicType === "album" ? `${band} — ${album}` : `Notícia: ${news}`;
-    const title = `${row.program.name} · Ep. ${String(row.episode.episodeNumber).padStart(2, "0")} — ${theme}`;
+    const settings = await getEditorialSettings(row.program.id, tx);
+    const [research] = titleUsesGenre(settings.titleTemplate)
+      ? await tx.select({ factSheet: episodeResearch.factSheet }).from(episodeResearch).where(eq(episodeResearch.episodeId, id)).limit(1)
+      : [];
     const topic = {
       topicType,
       band: topicType === "album" ? band : null,
@@ -56,13 +59,18 @@ export async function updateEpisodeDetails(raw: z.infer<typeof editableEpisode>)
       news: topicType === "news" ? news : null,
       newsUrl: topicType === "news" ? newsUrl || null : null,
     };
+    const title = episodeTitle(settings.titleTemplate, {
+      ...topic, programName: row.program.name, productionDate, episodeNumber: row.episode.episodeNumber,
+      genre: research ? genreFromFactSheet(research.factSheet) : "",
+    });
     const changed = Object.entries(topic).some(([key, value]) => row.episode[key as keyof typeof topic] !== value);
     await tx.update(episodes).set({
       ...topic, productionDate,
       title,
+      pautaDocument: syncPautaTitle(row.episode.pautaDocument, row.episode.title, title),
       updatedAt: new Date(),
     }).where(eq(episodes.id, id));
-    const automation = changed && (await getEditorialSettings(row.program.id, tx)).autoGenerate;
+    const automation = changed && settings.autoGenerate;
     if (automation) {
       await enqueueEditorialEpisodes(tx, [id], true);
     } else if (changed) {
@@ -92,11 +100,17 @@ async function occupiedProductionDates(tx: Transaction, programId: string, from:
 async function insertEpisodes(tx: Transaction, program: typeof programs.$inferSelect, topics: ScheduledTopic[]) {
   const [number] = await tx.select({ last: max(episodes.episodeNumber) }).from(episodes).where(eq(episodes.programId, program.id));
   const blocks = await tx.select().from(programBlocks).where(eq(programBlocks.programId, program.id)).orderBy(asc(programBlocks.position));
+  const { autoGenerate, titleTemplate } = await getEditorialSettings(program.id, tx);
   const now = new Date();
   const rows = topics.map((input, index) => {
     const episodeNumber = (number?.last ?? 0) + index + 1;
     const theme = input.topicType === "album" ? `${input.band} — ${input.album}` : `Notícia: ${input.news}`;
-    const title = `${program.name} · Ep. ${String(episodeNumber).padStart(2, "0")} — ${theme}`;
+    const title = episodeTitle(titleTemplate, {
+      programName: program.name, episodeNumber, productionDate: input.productionDate,
+      band: input.topicType === "album" ? input.band : null,
+      album: input.topicType === "album" ? input.album : null,
+      news: input.topicType === "news" ? input.news : null,
+    });
     const pautaDocument = [
       `# ${title}`,
       `Tema: ${theme}`,
@@ -131,7 +145,6 @@ async function insertEpisodes(tx: Transaction, program: typeof programs.$inferSe
     return url ? [{ id: crypto.randomUUID(), episodeId: row.id, kind: "cover" as const, url, createdAt: now, updatedAt: now }] : [];
   });
   if (covers.length) await tx.insert(episodeAssets).values(covers);
-  const { autoGenerate } = await getEditorialSettings(program.id, tx);
   if (autoGenerate) await enqueueEditorialEpisodes(tx, rows.map(({ id }) => id));
   return { rows, queued: autoGenerate };
 }

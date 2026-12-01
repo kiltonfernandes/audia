@@ -7,7 +7,8 @@ import { addDays, addMonths, endOfMonth, format, getDay, isSameDay, startOfMonth
 import { ptBR } from "date-fns/locale";
 import { CalendarDays, ChevronLeft, ChevronRight, CircleHelp, Moon, Plus, Search, Settings2, Sun, Trash2, X } from "lucide-react";
 import { createAlbumBatch, createEpisode, completeCurrentStage, deleteEpisode, type CreateEpisodeInput } from "@/features/episodes/actions";
-import { coverColors, defaultCoverSettings, type CoverSettings } from "@/features/episodes/cover-settings";
+import { defaultCoverSettings, type CoverSettings } from "@/features/episodes/cover-settings";
+import { episodeTitleVariables } from "@/features/episodes/episode-title";
 import type { EditorialField } from "@/features/episodes/editorial-actions";
 import { retryEditorialJob } from "@/features/episodes/editorial-buffer-actions";
 import { defaultEditorialSettings, editorialStepLabels, hasUnrecordedPauta } from "@/features/episodes/editorial-buffer-types";
@@ -15,9 +16,10 @@ import { getProductionDates } from "@/features/episodes/production-schedule";
 import type { ResearchSettings } from "@/features/episodes/research-settings";
 import { saveProgram, type CreateProgramInput } from "@/features/programs/actions";
 import { EpisodeDetailsForm, EpisodePublications, EpisodeTextEditor } from "./episode-editor";
-import { EpisodeImagesPanel } from "./episode-images";
+import { EpisodeImagesPanel, SavedEpisodeCover } from "./episode-images";
 import { EpisodeRecorder } from "./episode-recorder";
 import { EpisodeResearchPanel } from "./episode-research";
+import { ProgramCoverFields } from "./program-cover-fields";
 import { uploadEpisodeAsset } from "./episode-upload";
 import { emptyResearch, type EpisodeCalendarItem, type EpisodeStage, type PodcastProgram } from "./types";
 
@@ -154,7 +156,7 @@ export function CalendarWorkspace({ userName, researchFields, programs: initialP
       try {
         const result = await saveProgram(input, programToEdit?.id);
         if (!result.ok || !result.data) { showToast(result.ok ? "O Audia não retornou o programa." : result.error); return; }
-        const program = { ...input, ...result.data, coverSettings: input.coverSettings ?? defaultCoverSettings, blocks: input.blocks.map((block) => ({ ...block, id: crypto.randomUUID() })) };
+        const program = { ...input, ...result.data, titleTemplate: input.titleTemplate ?? "", coverSettings: input.coverSettings ?? defaultCoverSettings, blocks: input.blocks.map((block) => ({ ...block, id: crypto.randomUUID() })) };
         setPrograms((all) => programToEdit ? all.map((item) => item.id === program.id ? program : item) : [...all, program]);
         if (!programToEdit) setEpisodeProgramId(program.id);
         setModal(programToEdit ? "programs" : "episode");
@@ -389,14 +391,17 @@ function ProgramDialog({program,onClose,onSave,busy}:{program?:PodcastProgram;on
   const [autoGenerate, setAutoGenerate] = useState(program?.autoGenerate ?? defaultEditorialSettings.autoGenerate);
   const [bufferTarget, setBufferTarget] = useState(String(program?.bufferTarget ?? defaultEditorialSettings.bufferTarget));
   const [coverSettings, setCoverSettings] = useState(program?.coverSettings ?? defaultCoverSettings);
+  const [titleTemplate, setTitleTemplate] = useState(program?.titleTemplate ?? "");
+  const [logoPending, setLogoPending] = useState(false);
   const [blocks,setBlocks]=useState<{title:string;prompt:string}[]>(program?.blocks ?? []);
   const [error,setError]=useState("");
   const names=["Dom","Seg","Ter","Qua","Qui","Sex","Sáb"];
   function submit(event:React.FormEvent<HTMLFormElement>){
     event.preventDefault();
+    if (busy || logoPending) return;
     if(!weekdays.length){setError("Escolha pelo menos um dia da semana.");return}
     if(blocks.some((block)=>Boolean(block.title.trim())!==Boolean(block.prompt.trim()))){setError("Preencha o título e o prompt de cada bloco.");return}
-    onSave({name,startDate,weekdays,intro,outro,autoGenerate,bufferTarget:Number(bufferTarget),
+    onSave({name,startDate,weekdays,intro,outro,autoGenerate,bufferTarget:Number(bufferTarget),titleTemplate:titleTemplate.trim(),
       coverSettings: { ...coverSettings, logoUrl: coverSettings.logoUrl.trim() },
       blocks:blocks.filter((block)=>block.title.trim()&&block.prompt.trim())});
   }
@@ -414,34 +419,22 @@ function ProgramDialog({program,onClose,onSave,busy}:{program?:PodcastProgram;on
       </label>
       <p className="dialog-hint" id="buffer-target-help">A fila repõe as pautas conforme você conclui as gravações. Use 0 para processar toda a fila.</p>
     </fieldset>
-    <details className="program-cover-settings">
-      <summary>Padrão da capa</summary>
-      <div className="form-grid">
-        <label>Rótulo da capa<input value={coverSettings.coverLabel} maxLength={40} placeholder="Ex.: RESENHA"
-          onChange={(event) => setCoverSettings((current) => ({ ...current, coverLabel: event.target.value }))} /></label>
-        <label>Cor de destaque<select value={coverSettings.coverColor} onChange={(event) => {
-          const color = coverColors.find(([value]) => value === event.target.value)?.[0];
-          if (color) setCoverSettings((current) => ({ ...current, coverColor: color }));
-        }}>
-          {coverColors.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select></label>
-      </div>
-      <label>Texto na arte<select value={coverSettings.coverMode}
-        onChange={(event) => setCoverSettings((current) => ({ ...current, coverMode: event.target.value === "clean" ? "clean" : "overlay" }))}>
-        <option value="overlay">Com banda, álbum ou manchete</option>
-        <option value="clean">Só imagem, logo e data</option>
-      </select></label>
-      <label>Logo do programa (URL)<input type="url" maxLength={2000} value={coverSettings.logoUrl} placeholder="Logo Heavynauta por padrão"
-        onChange={(event) => setCoverSettings((current) => ({ ...current, logoUrl: event.target.value }))} /></label>
-      <label>Consulta no Google Imagens<input value={coverSettings.imageSearchQuery} maxLength={500}
-        placeholder="Ex.: foto promocional de {banda} {album}"
-        onChange={(event) => setCoverSettings((current) => ({ ...current, imageSearchQuery: event.target.value }))} /></label>
-    </details>
+    <fieldset className="program-title-settings">
+      <legend>Título</legend>
+      <label>Modelo do título<input value={titleTemplate} maxLength={300} placeholder="Resenha {data}: {banda} - {album}"
+        onChange={(event) => setTitleTemplate(event.target.value)} aria-describedby="program-title-variables" /></label>
+      <p className="dialog-hint" id="program-title-variables">
+        {episodeTitleVariables.map((variable) => <code key={variable}>{`{${variable}}`}</code>)}
+      </p>
+      <p className="dialog-hint">Em branco, o Audia usa o título padrão. O gênero vem da ficha técnica do episódio.</p>
+    </fieldset>
+    <ProgramCoverFields settings={coverSettings} setSettings={setCoverSettings}
+      pending={logoPending} setPending={setLogoPending} disabled={busy} />
     <label>Segway de abertura<textarea value={intro} onChange={e=>setIntro(e.target.value)} rows={3} placeholder="Texto que abre cada pauta…"/></label>
     <label>Segway de encerramento<textarea value={outro} onChange={e=>setOutro(e.target.value)} rows={3} placeholder="Texto que encerra cada pauta…"/></label>
     <div className="blocks-heading"><strong>Blocos da pauta</strong><button type="button" className="button-secondary" disabled={blocks.length>=30} onClick={()=>setBlocks([...blocks,{title:"",prompt:""}])}>＋ Adicionar bloco</button></div>
     {blocks.map((block,index)=><fieldset className="program-block" key={index}><legend>Bloco {String(index+1).padStart(2,"0")}</legend><label>Nome do bloco<input value={block.title} onChange={event=>setBlocks(blocks.map((item,itemIndex)=>itemIndex===index?{...item,title:event.target.value}:item))} placeholder="Ex.: Contexto da notícia" maxLength={100}/></label><label>Prompt<textarea value={block.prompt} onChange={event=>setBlocks(blocks.map((item,itemIndex)=>itemIndex===index?{...item,prompt:event.target.value}:item))} rows={3} placeholder="Instrução para este bloco…" maxLength={5000}/></label><button type="button" className="quiet-button" onClick={()=>setBlocks(blocks.filter((_,itemIndex)=>itemIndex!==index))}>Remover bloco</button></fieldset>)}
-    {error&&<p className="form-error">{error}</p>}<div className="dialog-actions"><button type="button" className="button-secondary" onClick={onClose}>Cancelar</button><button className="button-primary" disabled={busy}>{program ? "Salvar alterações" : "Salvar e criar episódio"}</button></div></form></Modal>;
+    {error&&<p className="form-error">{error}</p>}<div className="dialog-actions"><button type="button" className="button-secondary" onClick={onClose}>Cancelar</button><button className="button-primary" disabled={busy || logoPending}>{program ? "Salvar alterações" : "Salvar e criar episódio"}</button></div></form></Modal>;
 }
 
 function EpisodeDialog({ programs, episodes, initialProgramId, onClose, onSave, busy }: {
@@ -635,6 +628,7 @@ function EpisodeDialogPanel({ episode, automationEnabled, coverSettings, researc
   return <Modal title={episode.title} kicker={`${episode.programName} · Episódio ${String(episode.number).padStart(2, "0")}`} onClose={onClose} wide>
     <div className="detail-layout">
       <nav className="detail-nav" aria-label="Seções do episódio">
+        <SavedEpisodeCover assets={episode.assets} />
         {tabs.map(([id, label]) => <button key={id} aria-pressed={tab === id} className={tab === id ? "selected" : ""} onClick={() => setTab(id)}>
           {label}<ChevronRight size={14} />
         </button>)}
@@ -689,7 +683,8 @@ function EpisodeDialogPanel({ episode, automationEnabled, coverSettings, researc
           onAssetsChanged={(update) => onChange((current) => ({ ...current, assets: update(current.assets) }))} />}
         {tab === "editorial" && <EpisodeTextEditor episode={episode} field="pauta" onChange={editText} />}
         <div hidden={tab !== "research"}>
-          <EpisodeResearchPanel episode={episode} fields={researchFields} onSave={(research) => onChange((current) => ({ ...current, research }))} />
+          <EpisodeResearchPanel episode={episode} fields={researchFields}
+            onSave={(research, titlePatch) => onChange((current) => ({ ...current, ...titlePatch, research }))} />
         </div>
         <div hidden={tab !== "audio"}>
           <AudioUploadPanel episode={episode} onAssetUploaded={addAsset} />
