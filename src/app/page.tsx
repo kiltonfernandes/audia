@@ -5,7 +5,7 @@ import { CalendarWorkspace } from "@/features/editorial-calendar/calendar-worksp
 import { emptyResearch } from "@/features/editorial-calendar/types";
 import { SetupNotice } from "@/features/auth/setup-notice";
 import { auth, authSetupIssues } from "@/server/auth";
-import { getResearchSettings } from "@/server/ai/research-settings";
+import { getResearchSettings } from "@/server/ai/prompt-settings";
 import { defaultEditorialSettings } from "@/features/episodes/editorial-buffer-types";
 import { editorialJob, listEditorialJobs, listEditorialSettings } from "@/server/ai/editorial-buffer-store";
 import { db } from "@/server/db";

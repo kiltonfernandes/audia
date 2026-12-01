@@ -149,6 +149,10 @@ The self-contained design iterations remain under [`prototypes/`](prototypes/). 
 
 Add each meaningful change at the top of this log, in release-note style, with its date and a concise summary.
 
+### 2026-11-30 — Configurable episode description prompt
+
+- Added a separate description prompt in **Configurações → System prompt** for manual and automatic drafts.
+
 ### 2026-11-30 — Background editorial production and OpenRouter progress
 
 - Added per-program automation and a ready-pauta buffer, with refill when recording is completed and regeneration when the theme changes.

@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { DescriptionPromptForm } from "@/features/episodes/description-prompt-form";
 import { ResearchSettingsForm } from "@/features/episodes/research-settings-form";
 import { SettingsTabs } from "@/features/integrations/settings-tabs";
-import { getResearchSettings } from "@/server/ai/research-settings";
+import { getDescriptionPrompt, getResearchSettings } from "@/server/ai/prompt-settings";
 import { getCurrentUserId } from "@/server/auth/session";
 
 export const dynamic = "force-dynamic";
@@ -10,7 +11,7 @@ export const dynamic = "force-dynamic";
 export default async function PromptSettingsPage() {
   const ownerId = await getCurrentUserId();
   if (!ownerId) redirect("/sign-in");
-  const settings = await getResearchSettings(ownerId);
+  const [settings, descriptionPrompt] = await Promise.all([getResearchSettings(ownerId), getDescriptionPrompt(ownerId)]);
 
   return <main className="settings-shell">
     <div className="settings-inner">
@@ -18,7 +19,10 @@ export default async function PromptSettingsPage() {
       <p className="eyebrow">Configurações</p>
       <h1>System prompt</h1>
       <SettingsTabs current="prompts" />
-      <ResearchSettingsForm settings={settings} />
+      <div className="prompt-settings">
+        <ResearchSettingsForm settings={settings} />
+        <DescriptionPromptForm prompt={descriptionPrompt} />
+      </div>
     </div>
   </main>;
 }

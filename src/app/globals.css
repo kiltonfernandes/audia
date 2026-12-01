@@ -42,6 +42,7 @@ html,body{min-height:100%;margin:0}body{background:var(--bg);color:var(--ink);fo
 .settings-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 14px 0 20px; }
 .settings-tabs a { padding: 8px 12px; border-radius: 8px; color: var(--muted); font-size: 12px; font-weight: 650; }
 .settings-tabs a[aria-current="page"] { background: var(--accent-soft); color: var(--accent-strong); }
+.prompt-settings { display: grid; gap: 16px; }
 .ai-progress-dialog { position: fixed; inset: 0; margin: auto; width: min(calc(100% - 24px), 440px); color: var(--ink); }
 .ai-progress-dialog::backdrop { background: rgb(12 15 22 / .55); }
 .ai-progress-steps { display: grid; gap: 6px; list-style: none; margin: 0; padding: 0; }

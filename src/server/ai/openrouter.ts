@@ -39,9 +39,9 @@ export async function requestOpenRouter({ model, prompt, mode, timeout, systemPr
   const signal = AbortSignal.any([progress.signal, AbortSignal.timeout(timeout)]);
   // Sonar already searches the web. Other research models use OpenRouter's search tool.
   const webSearch = mode === "research" && !model.startsWith("perplexity/sonar");
-  const system = mode === "research"
-    ? systemPrompt ?? defaultResearchSettings.systemPrompt
-    : "Você é assistente editorial de podcasts. Escreva em português brasileiro, siga o formato solicitado e não invente fatos ou fontes. Quando faltarem informações, sinalize isso claramente.";
+  const system = systemPrompt ?? (mode === "research"
+    ? defaultResearchSettings.systemPrompt
+    : "Você é assistente editorial de podcasts. Escreva em português brasileiro, siga o formato solicitado e não invente fatos ou fontes. Quando faltarem informações, sinalize isso claramente.");
   try {
     progress.report({ stage: "sending", model, attempt });
     const response = await fetch(openRouterChatEndpoint, {
@@ -97,7 +97,7 @@ export async function completeWithOpenRouter(
   const endpoints = await listAiEndpoints(ownerId, kind);
   if (endpoints.length === 0 && kind === "execution") {
     const model = process.env.OPENROUTER_MODEL?.trim() || "openrouter/free";
-    return requestOpenRouter({ model, prompt, mode: kind, timeout: 45_000 }, progress);
+    return requestOpenRouter({ model, prompt, mode: kind, timeout: 45_000, systemPrompt }, progress);
   }
 
   const queue = endpoints.filter((endpoint) => endpoint.active);
