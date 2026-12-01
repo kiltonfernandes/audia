@@ -1,10 +1,7 @@
 import "server-only";
 
 import {
-  openRouterBaseUrl,
-  openRouterDefaultSecret,
-  openRouterSecretPattern,
-  type AiEndpoint,
+  openRouterChatEndpoint,
   type AiEndpointKind,
 } from "@/features/integrations/ai-endpoint-types";
 import { listAiEndpoints } from "./endpoints";
@@ -26,14 +23,13 @@ type OpenRouterPayload = {
 };
 
 export async function requestOpenRouter(
-  endpoint: Pick<AiEndpoint, "model" | "secretName">,
+  model: string,
   prompt: string,
   mode: AiEndpointKind | "test",
   timeout: number,
 ): Promise<Completion> {
-  const { model, secretName } = endpoint;
-  const apiKey = openRouterSecretPattern.test(secretName) ? process.env[secretName]?.trim() : undefined;
-  if (!apiKey) throw new Error(`Configure ${secretName} no Vercel.`);
+  const apiKey = process.env.OPENROUTER_API_KEY?.trim();
+  if (!apiKey) throw new Error("Configure OPENROUTER_API_KEY no Vercel.");
 
   const signal = AbortSignal.timeout(timeout);
   // Sonar already searches the web. Other research models use OpenRouter's search tool.
@@ -42,7 +38,7 @@ export async function requestOpenRouter(
     ? "Você pesquisa fatos para podcasts. Consulte fontes na web, diferencie fatos de incertezas, inclua URLs verificáveis e responda em português brasileiro."
     : "Você é assistente editorial de podcasts. Escreva em português brasileiro, siga o formato solicitado e não invente fatos ou fontes. Quando faltarem informações, sinalize isso claramente.";
   try {
-    const response = await fetch(`${openRouterBaseUrl}/chat/completions`, {
+    const response = await fetch(openRouterChatEndpoint, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
@@ -90,10 +86,8 @@ export async function requestOpenRouter(
 export async function completeWithOpenRouter(ownerId: string, kind: AiEndpointKind, prompt: string): Promise<Completion> {
   const endpoints = await listAiEndpoints(ownerId, kind);
   if (endpoints.length === 0 && kind === "execution") {
-    return requestOpenRouter({
-      model: process.env.OPENROUTER_MODEL?.trim() || "openrouter/free",
-      secretName: openRouterDefaultSecret,
-    }, prompt, kind, 45_000);
+    const model = process.env.OPENROUTER_MODEL?.trim() || "openrouter/free";
+    return requestOpenRouter(model, prompt, kind, 45_000);
   }
 
   const queue = endpoints.filter((endpoint) => endpoint.active);
@@ -106,9 +100,9 @@ export async function completeWithOpenRouter(ownerId: string, kind: AiEndpointKi
     const remaining = deadline - Date.now();
     if (remaining <= 0) break;
     try {
-      return await requestOpenRouter(endpoint, prompt, kind, Math.min(remaining, kind === "research" ? 42_000 : 32_000));
+      return await requestOpenRouter(endpoint.model, prompt, kind, Math.min(remaining, kind === "research" ? 42_000 : 32_000));
     } catch (error) {
-      failures.push(`${endpoint.name}: ${error instanceof Error ? error.message : "Módulo indisponível."}`);
+      failures.push(`${endpoint.model}: ${error instanceof Error ? error.message : "Módulo indisponível."}`);
     }
   }
   throw new Error(`A fila de ${label} não concluiu a solicitação. ${failures.slice(0, 3).join(" ")}`);

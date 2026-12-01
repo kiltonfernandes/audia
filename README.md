@@ -108,7 +108,7 @@ Create a [Box server app using Client Credentials Grant](https://developer.box.c
 
 ### OpenRouter
 
-Keep the API key in Vercel. Go to **Configurações → Endpoints de IA** to set up research and writing queues. Each row uses an OpenRouter model ID and the name of a Vercel secret, such as `OPENROUTER_API_KEY` or `OPENROUTER_API_KEY_RESEARCH`. The writing queue falls back to `OPENROUTER_MODEL` while empty. Active endpoints within each queue run in priority order, starting with the lowest number.
+Set `OPENROUTER_API_KEY` as a server-side secret in Vercel. In **Configurações → Endpoints de IA**, enter an OpenRouter model ID and the official Chat Completions URL for each research or writing endpoint. The form also accepts the base URL `https://openrouter.ai/api/v1`. Both queues use `https://openrouter.ai/api/v1/chat/completions` and the same server-side credential. Use the arrows to change the order in which active endpoints are tried. The writing queue falls back to `OPENROUTER_MODEL` while empty. See the [OpenRouter Chat Completions API](https://openrouter.ai/docs/api/api-reference/chat/create-a-chat-completion).
 
 Use **Pesquisar com IA** in **Pesquisa e insumos** to run the research queue and review the returned sources. Save the research to include it in the next pauta draft. The writing queue also handles episode descriptions and mentioned items.
 
@@ -144,6 +144,11 @@ The self-contained design iterations remain under [`prototypes/`](prototypes/). 
 ## Change log
 
 Add each meaningful change at the top of this log, in release-note style, with its date and a concise summary.
+
+### 2026-11-30 — Simplified OpenRouter configuration
+
+- Reduced OpenRouter endpoint settings to the model ID and request URL, with a single server-side Vercel secret.
+- Added queue reorder controls and routed existing models through the official Chat Completions URL.
 
 ### 2026-11-30 — Episode scheduling and OpenRouter queues
 

@@ -46,11 +46,9 @@ html,body{min-height:100%;margin:0}body{background:var(--bg);color:var(--ink);fo
 .ai-queue-heading { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .ai-queue-heading h2 { font-size: 16px; margin: 0 0 4px; }
 .ai-endpoint { padding: 12px; border: 1px solid var(--line); border-radius: 9px; }
-.ai-endpoint-fields { display: grid; gap: 8px; grid-template-columns: 1fr 1.25fr 1.15fr 1.2fr minmax(65px, .45fr); }
+.ai-endpoint-fields { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); }
 .ai-endpoint-fields label { min-width: 0; }
-.ai-endpoint-fields input[readonly] { background: var(--surface); color: var(--muted); }
 .endpoint-status { border-radius: 99px; padding: 5px 8px; background: var(--surface); color: var(--ink); font-size: 11px; }
 .endpoint-status[data-active="true"] { background: var(--accent-soft); color: var(--accent-strong); }
-@media (max-width: 700px) { .ai-endpoint-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 420px) { .ai-endpoint-fields { grid-template-columns: 1fr; } }
+@media (max-width: 620px) { .ai-endpoint-fields { grid-template-columns: 1fr; } }
 .episode-file-list{display:grid;gap:6px;list-style:none;margin:6px 0;padding:0}.episode-file-list li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-bottom:1px solid var(--line)}.episode-file-list span{min-width:0;overflow-wrap:anywhere}

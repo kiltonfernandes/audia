@@ -1,15 +1,17 @@
-export const openRouterBaseUrl = "https://openrouter.ai/api/v1";
-export const openRouterDefaultSecret = "OPENROUTER_API_KEY";
-export const openRouterSecretPattern = /^OPENROUTER_API_KEY(?:_[A-Z0-9]+)*$/;
+export const openRouterChatEndpoint = "https://openrouter.ai/api/v1/chat/completions";
+
+export function normalizeOpenRouterEndpoint(value: string): string | null {
+  return /^https:\/\/openrouter\.ai\/api\/v1(?:\/chat\/completions)?\/?$/.test(value.trim())
+    ? openRouterChatEndpoint
+    : null;
+}
 
 export type AiEndpointKind = "research" | "execution";
 
 export type AiEndpoint = {
   id: string;
   kind: AiEndpointKind;
-  name: string;
   model: string;
-  secretName: string;
   priority: number;
   active: boolean;
 };

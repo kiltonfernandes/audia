@@ -1,15 +1,16 @@
 "use client";
 
 import { useState, useTransition, type FormEvent } from "react";
-import { Plus, Zap } from "lucide-react";
-import { removeAiEndpoint, saveAiEndpoint, testAiEndpoint } from "./ai-endpoint-actions";
-import { openRouterBaseUrl, openRouterDefaultSecret, type AiEndpoint, type AiEndpointKind } from "./ai-endpoint-types";
+import { ArrowDown, ArrowUp, Plus, Zap } from "lucide-react";
+import { moveAiEndpoint, removeAiEndpoint, saveAiEndpoint, testAiEndpoint } from "./ai-endpoint-actions";
+import { openRouterChatEndpoint, type AiEndpoint, type AiEndpointKind } from "./ai-endpoint-types";
 
-type EditableEndpoint = Omit<AiEndpoint, "id"> & { id?: string };
+type EditableEndpoint = Omit<AiEndpoint, "id" | "priority"> & { id?: string };
+type EndpointOrder = Pick<AiEndpoint, "id" | "priority">[];
 
 export function AiEndpointsPanel({ endpoints }: { endpoints: AiEndpoint[] }) {
   return <div className="ai-queues">
-    <p className="setup-copy">O Audia tenta os endpoints ativos da menor para a maior prioridade. Se um falhar, tenta o próximo.</p>
+    <p className="setup-copy">O Audia tenta os endpoints ativos na ordem da fila. Se um falhar, tenta o próximo.</p>
     <EndpointQueue kind="research" title="Fila de pesquisa" endpoints={endpoints.filter((item) => item.kind === "research")} />
     <EndpointQueue kind="execution" title="Fila de escrita" endpoints={endpoints.filter((item) => item.kind === "execution")} />
   </div>;
@@ -23,7 +24,13 @@ function EndpointQueue({ kind, title, endpoints: initialEndpoints }: {
   const [endpoints, setEndpoints] = useState(initialEndpoints);
   const [adding, setAdding] = useState(false);
   const sorted = [...endpoints].sort((a, b) => a.priority - b.priority);
-  const nextPriority = Math.min(9999, (sorted.at(-1)?.priority ?? 0) + 1);
+
+  function updateOrder(order: EndpointOrder) {
+    const priorities = new Map(order.map(({ id, priority }) => [id, priority]));
+    setEndpoints((current) => current.map((item) => ({
+      ...item, priority: priorities.get(item.id) ?? item.priority,
+    })));
+  }
 
   return <section className="settings-card ai-queue" aria-labelledby={`ai-queue-${kind}`}>
     <header className="ai-queue-heading">
@@ -38,27 +45,27 @@ function EndpointQueue({ kind, title, endpoints: initialEndpoints }: {
     {sorted.length === 0 && !adding && <p className="empty-settings">
       {kind === "research" ? "Adicione um modelo para pesquisar com IA." : "A escrita usa o modelo configurado no Vercel enquanto a fila estiver vazia."}
     </p>}
-    {sorted.map((endpoint) => <EndpointEditor key={endpoint.id} initial={endpoint} onSaved={(saved) => {
+    {sorted.map((endpoint, index) => <EndpointEditor key={endpoint.id} initial={endpoint}
+      queuePosition={{ index, total: sorted.length, onMove: updateOrder }} onSaved={(saved) => {
       setEndpoints((current) => current.map((item) => item.id === saved.id ? saved : item));
     }} onRemove={() => setEndpoints((current) => current.filter((item) => item.id !== endpoint.id))} />)}
-    {adding && <EndpointEditor initial={{ kind, name: "", model: "", secretName: openRouterDefaultSecret, priority: nextPriority, active: true }}
+    {adding && <EndpointEditor initial={{ kind, model: "", active: true }}
       onSaved={(endpoint) => { setEndpoints((current) => [...current, endpoint]); setAdding(false); }}
       onRemove={() => setAdding(false)} />}
   </section>;
 }
 
-function EndpointEditor({ initial, onSaved, onRemove }: {
+function EndpointEditor({ initial, queuePosition, onSaved, onRemove }: {
   initial: EditableEndpoint;
+  queuePosition?: { index: number; total: number; onMove: (order: EndpointOrder) => void };
   onSaved: (endpoint: AiEndpoint) => void;
   onRemove: () => void;
 }) {
-  const [name, setName] = useState(initial.name);
   const [model, setModel] = useState(initial.model);
-  const [secretName, setSecretName] = useState(initial.secretName);
-  const [priority, setPriority] = useState(String(initial.priority));
+  const [endpointUrl, setEndpointUrl] = useState(openRouterChatEndpoint);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [pending, startTransition] = useTransition();
-  const changed = !initial.id || name !== initial.name || model !== initial.model || secretName !== initial.secretName || priority !== String(initial.priority);
+  const changed = !initial.id || model !== initial.model || endpointUrl !== openRouterChatEndpoint;
 
   function perform(action: () => Promise<void>) {
     startTransition(async () => {
@@ -73,15 +80,13 @@ function EndpointEditor({ initial, onSaved, onRemove }: {
 
   function save(active: boolean) {
     perform(async () => {
-      const result = await saveAiEndpoint({ id: initial.id, kind: initial.kind, name, model, secretName, priority: Number(priority), active });
+      const result = await saveAiEndpoint({ id: initial.id, kind: initial.kind, model, endpointUrl, active });
       if (!result.ok) {
         setMessage({ text: result.error, error: true });
         return;
       }
-      setName(result.endpoint.name);
       setModel(result.endpoint.model);
-      setSecretName(result.endpoint.secretName);
-      setPriority(String(result.endpoint.priority));
+      setEndpointUrl(openRouterChatEndpoint);
       onSaved(result.endpoint);
       setMessage({ text: "Endpoint salvo." });
     });
@@ -89,7 +94,7 @@ function EndpointEditor({ initial, onSaved, onRemove }: {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!pending && changed && priority !== "") save(initial.active);
+    if (!pending && changed) save(initial.active);
   }
 
   function test(id: string) {
@@ -100,7 +105,7 @@ function EndpointEditor({ initial, onSaved, onRemove }: {
   }
 
   function remove(id: string) {
-    if (!window.confirm(`Remover o endpoint ${initial.name}?`)) return;
+    if (!window.confirm(`Remover o endpoint ${initial.model}?`)) return;
     perform(async () => {
       const result = await removeAiEndpoint(id);
       if (result.ok) onRemove();
@@ -108,13 +113,20 @@ function EndpointEditor({ initial, onSaved, onRemove }: {
     });
   }
 
-  return <form className="dialog-form ai-endpoint" onSubmit={submit} aria-label={initial.name || "Novo endpoint"}>
+  function move(id: string, direction: -1 | 1) {
+    perform(async () => {
+      const result = await moveAiEndpoint(id, direction);
+      if (result.ok) {
+        queuePosition?.onMove(result.order);
+        setMessage({ text: "Ordem atualizada." });
+      } else setMessage({ text: result.error, error: true });
+    });
+  }
+
+  return <form className="dialog-form ai-endpoint" onSubmit={submit} aria-label={initial.model || "Novo endpoint"}>
     <fieldset className="ai-endpoint-fields" disabled={pending}>
-      <label>Nome<input value={name} onChange={(event) => setName(event.target.value)} maxLength={100} required /></label>
-      <label>Base URL<input value={openRouterBaseUrl} readOnly onFocus={(event) => event.currentTarget.select()} /></label>
-      <label>Modelo<input value={model} onChange={(event) => setModel(event.target.value)} placeholder="provedor/modelo" maxLength={200} spellCheck={false} required /></label>
-      <label>Secret da chave<input value={secretName} onChange={(event) => setSecretName(event.target.value.toUpperCase())} maxLength={100} autoComplete="off" spellCheck={false} required /></label>
-      <label>Prioridade<input value={priority} onChange={(event) => setPriority(event.target.value)} type="number" min={0} max={9999} step={1} required /></label>
+      <label>Modelo<input value={model} onChange={(event) => setModel(event.target.value)} placeholder="provedor/modelo" maxLength={200} autoComplete="off" spellCheck={false} required /></label>
+      <label>Endpoint<input type="url" value={endpointUrl} onChange={(event) => setEndpointUrl(event.target.value)} maxLength={200} autoComplete="off" spellCheck={false} required /></label>
     </fieldset>
     <div className="editor-toolbar">
       {initial.id && <span className="endpoint-status" data-active={initial.active}>{initial.active ? "Ativo" : "Inativo"}</span>}
@@ -126,6 +138,16 @@ function EndpointEditor({ initial, onSaved, onRemove }: {
         <button type="button" className="button-secondary" onClick={() => test(initial.id!)} disabled={pending || changed}>
           <Zap size={14} aria-hidden="true" /> Testar
         </button>
+        {queuePosition && queuePosition.total > 1 && <>
+          <button type="button" className="button-secondary" onClick={() => move(initial.id!, -1)}
+            disabled={pending || changed || queuePosition.index === 0} aria-label="Subir na fila" title="Subir na fila">
+            <ArrowUp size={14} aria-hidden="true" />
+          </button>
+          <button type="button" className="button-secondary" onClick={() => move(initial.id!, 1)}
+            disabled={pending || changed || queuePosition.index === queuePosition.total - 1} aria-label="Descer na fila" title="Descer na fila">
+            <ArrowDown size={14} aria-hidden="true" />
+          </button>
+        </>}
         <button type="button" className="button-secondary danger-icon" onClick={() => remove(initial.id!)} disabled={pending}>Remover</button>
       </> : <button type="button" className="button-secondary" onClick={onRemove} disabled={pending}>Cancelar</button>}
     </div>
