@@ -7,13 +7,15 @@ import { addDays, addMonths, endOfMonth, format, getDay, isSameDay, startOfMonth
 import { ptBR } from "date-fns/locale";
 import { CalendarDays, ChevronLeft, ChevronRight, CircleHelp, Moon, Plus, Search, Settings2, Sun, Trash2, X } from "lucide-react";
 import { createAlbumBatch, createEpisode, completeCurrentStage, deleteEpisode, type CreateEpisodeInput } from "@/features/episodes/actions";
+import { coverColors, defaultCoverSettings, type CoverSettings } from "@/features/episodes/cover-settings";
 import type { EditorialField } from "@/features/episodes/editorial-actions";
 import { retryEditorialJob } from "@/features/episodes/editorial-buffer-actions";
 import { defaultEditorialSettings, editorialStepLabels, hasUnrecordedPauta } from "@/features/episodes/editorial-buffer-types";
 import { getProductionDates } from "@/features/episodes/production-schedule";
 import type { ResearchSettings } from "@/features/episodes/research-settings";
 import { saveProgram, type CreateProgramInput } from "@/features/programs/actions";
-import { EpisodeDetailsForm, EpisodeImageLinks, EpisodePublications, EpisodeTextEditor, imageLabels } from "./episode-editor";
+import { EpisodeDetailsForm, EpisodePublications, EpisodeTextEditor } from "./episode-editor";
+import { EpisodeImagesPanel } from "./episode-images";
 import { EpisodeRecorder } from "./episode-recorder";
 import { EpisodeResearchPanel } from "./episode-research";
 import { uploadEpisodeAsset } from "./episode-upload";
@@ -152,7 +154,7 @@ export function CalendarWorkspace({ userName, researchFields, programs: initialP
       try {
         const result = await saveProgram(input, programToEdit?.id);
         if (!result.ok || !result.data) { showToast(result.ok ? "O Audia não retornou o programa." : result.error); return; }
-        const program = { ...input, ...result.data, blocks: input.blocks.map((block) => ({ ...block, id: crypto.randomUUID() })) };
+        const program = { ...input, ...result.data, coverSettings: input.coverSettings ?? defaultCoverSettings, blocks: input.blocks.map((block) => ({ ...block, id: crypto.randomUUID() })) };
         setPrograms((all) => programToEdit ? all.map((item) => item.id === program.id ? program : item) : [...all, program]);
         if (!programToEdit) setEpisodeProgramId(program.id);
         setModal(programToEdit ? "programs" : "episode");
@@ -335,6 +337,7 @@ export function CalendarWorkspace({ userName, researchFields, programs: initialP
       key={activeEpisode.id}
       episode={activeEpisode}
       automationEnabled={programs.find(({ id }) => id === activeEpisode.programId)?.autoGenerate ?? false}
+      coverSettings={programs.find(({ id }) => id === activeEpisode.programId)?.coverSettings ?? defaultCoverSettings}
       researchFields={researchFields}
       onClose={() => setActiveEpisode(null)}
       onComplete={() => onCompleteStage(activeEpisode.id, activeEpisode.stage)}
@@ -385,6 +388,7 @@ function ProgramDialog({program,onClose,onSave,busy}:{program?:PodcastProgram;on
   const [outro,setOutro]=useState(program?.outro ?? "");
   const [autoGenerate, setAutoGenerate] = useState(program?.autoGenerate ?? defaultEditorialSettings.autoGenerate);
   const [bufferTarget, setBufferTarget] = useState(String(program?.bufferTarget ?? defaultEditorialSettings.bufferTarget));
+  const [coverSettings, setCoverSettings] = useState(program?.coverSettings ?? defaultCoverSettings);
   const [blocks,setBlocks]=useState<{title:string;prompt:string}[]>(program?.blocks ?? []);
   const [error,setError]=useState("");
   const names=["Dom","Seg","Ter","Qua","Qui","Sex","Sáb"];
@@ -392,7 +396,9 @@ function ProgramDialog({program,onClose,onSave,busy}:{program?:PodcastProgram;on
     event.preventDefault();
     if(!weekdays.length){setError("Escolha pelo menos um dia da semana.");return}
     if(blocks.some((block)=>Boolean(block.title.trim())!==Boolean(block.prompt.trim()))){setError("Preencha o título e o prompt de cada bloco.");return}
-    onSave({name,startDate,weekdays,intro,outro,autoGenerate,bufferTarget:Number(bufferTarget),blocks:blocks.filter((block)=>block.title.trim()&&block.prompt.trim())});
+    onSave({name,startDate,weekdays,intro,outro,autoGenerate,bufferTarget:Number(bufferTarget),
+      coverSettings: { ...coverSettings, logoUrl: coverSettings.logoUrl.trim() },
+      blocks:blocks.filter((block)=>block.title.trim()&&block.prompt.trim())});
   }
   return <Modal title={program ? "Editar programa" : "Novo programa"} kicker="Configuração do programa" onClose={onClose}><form className="dialog-form" onSubmit={submit}>
     <label>Nome do programa<input value={name} onChange={e=>setName(e.target.value)} placeholder="Ex.: Som de Fundo" required maxLength={100}/></label>
@@ -408,6 +414,29 @@ function ProgramDialog({program,onClose,onSave,busy}:{program?:PodcastProgram;on
       </label>
       <p className="dialog-hint" id="buffer-target-help">A fila repõe as pautas conforme você conclui as gravações. Use 0 para processar toda a fila.</p>
     </fieldset>
+    <details className="program-cover-settings">
+      <summary>Padrão da capa</summary>
+      <div className="form-grid">
+        <label>Rótulo da capa<input value={coverSettings.coverLabel} maxLength={40} placeholder="Ex.: RESENHA"
+          onChange={(event) => setCoverSettings((current) => ({ ...current, coverLabel: event.target.value }))} /></label>
+        <label>Cor de destaque<select value={coverSettings.coverColor} onChange={(event) => {
+          const color = coverColors.find(([value]) => value === event.target.value)?.[0];
+          if (color) setCoverSettings((current) => ({ ...current, coverColor: color }));
+        }}>
+          {coverColors.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select></label>
+      </div>
+      <label>Texto na arte<select value={coverSettings.coverMode}
+        onChange={(event) => setCoverSettings((current) => ({ ...current, coverMode: event.target.value === "clean" ? "clean" : "overlay" }))}>
+        <option value="overlay">Com banda, álbum ou manchete</option>
+        <option value="clean">Só imagem, logo e data</option>
+      </select></label>
+      <label>Logo do programa (URL)<input type="url" maxLength={2000} value={coverSettings.logoUrl} placeholder="Logo Heavynauta por padrão"
+        onChange={(event) => setCoverSettings((current) => ({ ...current, logoUrl: event.target.value }))} /></label>
+      <label>Consulta no Google Imagens<input value={coverSettings.imageSearchQuery} maxLength={500}
+        placeholder="Ex.: foto promocional de {banda} {album}"
+        onChange={(event) => setCoverSettings((current) => ({ ...current, imageSearchQuery: event.target.value }))} /></label>
+    </details>
     <label>Segway de abertura<textarea value={intro} onChange={e=>setIntro(e.target.value)} rows={3} placeholder="Texto que abre cada pauta…"/></label>
     <label>Segway de encerramento<textarea value={outro} onChange={e=>setOutro(e.target.value)} rows={3} placeholder="Texto que encerra cada pauta…"/></label>
     <div className="blocks-heading"><strong>Blocos da pauta</strong><button type="button" className="button-secondary" disabled={blocks.length>=30} onClick={()=>setBlocks([...blocks,{title:"",prompt:""}])}>＋ Adicionar bloco</button></div>
@@ -555,9 +584,10 @@ function AlbumBatchDialog({ programs, onClose, onSaved }: {
   </Modal>;
 }
 
-function EpisodeDialogPanel({ episode, automationEnabled, researchFields, onClose, onComplete, onDelete, busy, onChange }: {
+function EpisodeDialogPanel({ episode, automationEnabled, coverSettings, researchFields, onClose, onComplete, onDelete, busy, onChange }: {
   episode: EpisodeCalendarItem;
   automationEnabled: boolean;
+  coverSettings: CoverSettings;
   researchFields: ResearchSettings["fields"];
   onClose: () => void;
   onComplete: () => void;
@@ -655,19 +685,14 @@ function EpisodeDialogPanel({ episode, automationEnabled, researchFields, onClos
             <div hidden={overviewField !== "mentioned"}><EpisodeTextEditor episode={episode} field="mentioned" onChange={editText} /></div>
           </div>
         </>}
-        {tab === "images" && <>
-          <AssetUploadPanel episode={episode} kinds={["cover", "description_logo", "description_band", "description_cover"]} onAssetUploaded={addAsset} />
-          <EpisodeImageLinks episode={episode} onUpdate={(asset) => onChange((current) => {
-            const kept = current.assets.filter((item) => !item.publicUrl || item.kind !== asset.kind);
-            return { ...current, assets: asset.url ? [...kept, { id: asset.id, kind: asset.kind, publicUrl: asset.url, altText: "" }] : kept };
-          })} />
-        </>}
+        {tab === "images" && <EpisodeImagesPanel episode={episode} settings={coverSettings}
+          onAssetsChanged={(update) => onChange((current) => ({ ...current, assets: update(current.assets) }))} />}
         {tab === "editorial" && <EpisodeTextEditor episode={episode} field="pauta" onChange={editText} />}
         <div hidden={tab !== "research"}>
           <EpisodeResearchPanel episode={episode} fields={researchFields} onSave={(research) => onChange((current) => ({ ...current, research }))} />
         </div>
         <div hidden={tab !== "audio"}>
-          <AssetUploadPanel episode={episode} kinds={["raw_audio", "final_audio"]} onAssetUploaded={addAsset} />
+          <AudioUploadPanel episode={episode} onAssetUploaded={addAsset} />
           <EpisodeRecorder episodeId={episode.id} onSave={addAsset} />
         </div>
         {tab === "publication" && <EpisodePublications episode={episode} onChange={(platform, url) => {
@@ -678,17 +703,14 @@ function EpisodeDialogPanel({ episode, automationEnabled, researchFields, onClos
   </Modal>;
 }
 
-function AssetUploadPanel({ episode, kinds, onAssetUploaded }: {
+function AudioUploadPanel({ episode, onAssetUploaded }: {
   episode: EpisodeCalendarItem;
-  kinds: string[];
   onAssetUploaded: (asset: EpisodeCalendarItem["assets"][number]) => void;
 }) {
   const [progress, setProgress] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const labels: Record<string, string> = {
-    ...imageLabels, raw_audio: "Áudio bruto", final_audio: "Áudio final",
-  };
+  const labels = { raw_audio: "Áudio bruto", final_audio: "Áudio final" };
 
   async function upload(file: File, kind: string) {
     setBusy(true);
@@ -707,12 +729,12 @@ function AssetUploadPanel({ episode, kinds, onAssetUploaded }: {
   }
 
   return <div className="asset-upload-panel">
-    {kinds.map((kind) => {
+    {Object.entries(labels).map(([kind, label]) => {
       const assets = episode.assets.filter((asset) => asset.kind === kind && !asset.publicUrl);
       return <div key={kind}>
         <label className="asset-input">
-          <span><b>{labels[kind]}</b><small>{assets.length} arquivo(s) salvo(s)</small></span>
-          <input type="file" accept={kind.includes("audio") ? "audio/*,.mp3,.wav" : "image/png,image/jpeg,image/webp,image/avif"}
+          <span><b>{label}</b><small>{assets.length} arquivo(s) salvo(s)</small></span>
+          <input type="file" accept="audio/*,.mp3,.wav"
             disabled={busy} onChange={(event) => {
               const file = event.currentTarget.files?.[0];
               event.currentTarget.value = "";

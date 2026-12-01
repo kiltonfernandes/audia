@@ -20,7 +20,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the service boundaries, data flow, de
 | Web app and server actions | Next.js App Router, React, TypeScript |
 | Database and migrations | Turso (libSQL) with Drizzle ORM |
 | Sign-in and sessions | Better Auth |
-| Episode audio and images | Box for audio when configured. Cloudflare R2 for images and S3-compatible audio storage. |
+| Episode audio and images | Box for audio when configured. Generated covers use Cloudflare R2 or Box when R2 is unavailable. |
 | Editorial AI | OpenRouter, server-side only |
 | Agent integrations | Audia's authenticated, read-only MCP endpoint |
 | Hosting target | Vercel |
@@ -123,7 +123,7 @@ Set **Produção automática** and the ready-pauta target under **Programas**. V
 | Workspace and navigation | Calendar as the home screen, list and stage board, search, combined filters and grouping. | Operational totals and history with hierarchical period navigation. |
 | Programs and queue | Program setup, weekly cadence, segways, prompt blocks, album batches, news cards, theme and date editing, stage dates, Spotify-linked date protection, ready-pauta buffer and refill. | Configurable elements and batch modes, program duplication and removal, extra editions, reserve items, calendar restructuring, numbering and publication conflict reconciliation. |
 | Editorial production | Editable pauta, description and mentions, AI drafts, Markdown preview and HTML export, research query, sources, editorial direction and fact sheet. | Suggested titles, manual next-pauta workflow, selective regeneration, async processing, checkpoints, prompt chains, content version history and package export. |
-| Images | Cover, logo, band and description cover, file uploads and public links, with insertion into the exported description. | Image lookup, cover templates, image composition and automatic cover generation. |
+| Images | Image search links, program cover templates, PNG composition, cover storage and public image links. Description images appear in the preview and HTML export. | Automatic cover generation and batch image selection. |
 | Recording | Microphone recording, local recovery, preview, download and raw attachment. | Voice processing in the recorder, timeline cuts and undo, transcript-assisted cleanup and automatic handoff to mastering. |
 | Rivaldo and audio | Raw and final track attachments through Box or configured object storage. | Multi-track mastering, BGM library and genre matching, presets, render logs and reports, batch processing and weekly summaries. |
 | Publication | Production stage tracking and manual destination links, including Spotify and Spotify for Creators. | Package handoff and conflict resolution between publication dates and calendar changes. |
@@ -148,6 +148,12 @@ The self-contained design iterations remain under [`prototypes/`](prototypes/). 
 ## Change log
 
 Add each meaningful change at the top of this log, in release-note style, with its date and a concise summary.
+
+### 2026-11-30 — Episode covers and description images
+
+- Added the Heavynauta cover workflow with image search, source URL, preview, 3,000 × 3,000 PNG generation, storage, and download.
+- Added per-program cover settings and a single save for the cover source and description image URLs. Description previews and HTML exports include the logo, band image, and description cover.
+- Replaced manual image uploads in the episode editor with the link-based flow.
 
 ### 2026-11-30 — Configurable episode description prompt
 

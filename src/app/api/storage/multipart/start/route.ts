@@ -6,7 +6,7 @@ import { getCurrentUserId } from "@/server/auth/session";
 import { db } from "@/server/db";
 import { episodes } from "@/server/db/schema";
 import { beginBoxUpload, boxUploadLimit, isBoxConfigured } from "@/server/storage/box";
-import { getR2Client, getR2Configuration } from "@/server/storage/r2";
+import { getR2Client, getR2Configuration, isR2Configured } from "@/server/storage/r2";
 
 export const runtime = "nodejs";
 
@@ -32,7 +32,7 @@ export async function POST(request: Request) {
     .where(and(eq(episodes.id, input.episodeId), eq(episodes.ownerId, ownerId))).limit(1);
   if (!episode) return NextResponse.json({ error: "Episódio não encontrado." }, { status: 404 });
 
-  if (isBoxConfigured() && (input.kind === "raw_audio" || input.kind === "final_audio")) {
+  if (isBoxConfigured() && (isAudio || !isR2Configured())) {
     if (input.fileSize > boxUploadLimit) return NextResponse.json({ error: "O envio ao Box aceita arquivos de até 250 MB." }, { status: 413 });
     try {
       const upload = await beginBoxUpload({ ownerId, episodeId: input.episodeId, kind: input.kind, fileName: input.fileName, size: input.fileSize });
@@ -43,6 +43,7 @@ export async function POST(request: Request) {
     }
   }
 
+  if (!isR2Configured()) return NextResponse.json({ error: "Configure o armazenamento no Box ou no R2 para salvar o arquivo." }, { status: 503 });
   const { bucket } = getR2Configuration();
   const fileName = input.fileName.replace(/[\\/]/g, "_").replace(/[^\p{L}\p{N}._ -]/gu, "_");
   const key = `users/${ownerId}/episodes/${input.episodeId}/${crypto.randomUUID()}-${fileName}`;

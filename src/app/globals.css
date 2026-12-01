@@ -43,6 +43,15 @@ html,body{min-height:100%;margin:0}body{background:var(--bg);color:var(--ink);fo
 .settings-tabs a { padding: 8px 12px; border-radius: 8px; color: var(--muted); font-size: 12px; font-weight: 650; }
 .settings-tabs a[aria-current="page"] { background: var(--accent-soft); color: var(--accent-strong); }
 .prompt-settings { display: grid; gap: 16px; }
+.episode-cover-card { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; }
+.cover-preview { display: grid; place-items: center; width: 176px; aspect-ratio: 1; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface); color: var(--muted); font-size: 12px; }
+.cover-preview img { width: 100%; height: 100%; object-fit: cover; }
+.cover-source-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+.description-images { display: grid; gap: 10px; min-width: 0; }
+.program-cover-settings { display: grid; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.program-cover-settings summary { cursor: pointer; font-weight: 700; }
+.program-cover-settings[open] > :not(summary) { margin-top: 10px; }
+@media (max-width: 480px) { .cover-source-row { grid-template-columns: 1fr; justify-items: start; } .cover-source-row > label { width: 100%; } }
 .ai-progress-dialog { position: fixed; inset: 0; margin: auto; width: min(calc(100% - 24px), 440px); color: var(--ink); }
 .ai-progress-dialog::backdrop { background: rgb(12 15 22 / .55); }
 .ai-progress-steps { display: grid; gap: 6px; list-style: none; margin: 0; padding: 0; }

@@ -3,6 +3,7 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import type { EpisodeResearchDraft } from "@/features/editorial-calendar/types";
+import { imageLink } from "./cover-settings";
 import { getCurrentUserId } from "@/server/auth/session";
 import { db } from "@/server/db";
 import { episodeAssets, episodePublications, episodeResearch, episodes } from "@/server/db/schema";
@@ -103,29 +104,43 @@ export async function saveEpisodePublication(raw: z.infer<typeof publicationInpu
   });
 }
 
-const imageInput = z.object({
+const imageInputs = z.object({
   episodeId: z.uuid(),
-  kind: z.enum(["cover", "description_logo", "description_band", "description_cover"]),
-  url: z.union([z.literal(""), z.url({ protocol: /^https?$/ }).max(2000)]),
+  links: z.object({
+    cover: imageLink,
+    description_logo: imageLink,
+    description_band: imageLink,
+    description_cover: imageLink,
+  }).partial(),
 });
 
-export async function saveEpisodeImageLink(raw: z.infer<typeof imageInput>): Promise<ActionResult<{ id: string; kind: string; url: string }>> {
-  const parsed = imageInput.safeParse(raw);
+type ImageLinks = z.infer<typeof imageInputs>["links"];
+
+export async function saveEpisodeImageLinks(raw: z.infer<typeof imageInputs>): Promise<ActionResult<{ id: string; kind: string; url: string }[]>> {
+  const parsed = imageInputs.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "Informe um link direto para a imagem, começando com http:// ou https://." };
   const ownerId = await getCurrentUserId();
   if (!ownerId) return { ok: false, error: "Sua sessão expirou. Entre novamente." };
-  const { episodeId, kind, url } = parsed.data;
+  const { episodeId, links } = parsed.data;
   return db.transaction(async (tx) => {
     const [episode] = await tx.select({ id: episodes.id }).from(episodes)
       .where(and(eq(episodes.id, episodeId), eq(episodes.ownerId, ownerId))).limit(1);
     if (!episode) return { ok: false, error: "Episódio não encontrado." };
-    const where = and(eq(episodeAssets.episodeId, episodeId), eq(episodeAssets.kind, kind), isNull(episodeAssets.storageKey));
-    const [existing] = await tx.select({ id: episodeAssets.id }).from(episodeAssets).where(where).limit(1);
-    const id = existing?.id ?? crypto.randomUUID();
+    const external = and(eq(episodeAssets.episodeId, episodeId), isNull(episodeAssets.storageKey));
+    const existing = await tx.select({ id: episodeAssets.id, kind: episodeAssets.kind }).from(episodeAssets).where(external);
     const now = new Date();
-    if (url && existing) await tx.update(episodeAssets).set({ url, updatedAt: now }).where(eq(episodeAssets.id, id));
-    if (url && !existing) await tx.insert(episodeAssets).values({ id, episodeId, kind, url, createdAt: now, updatedAt: now });
-    if (!url && existing) await tx.delete(episodeAssets).where(where);
-    return { ok: true, data: { id, kind, url } };
+    const saved = [];
+    for (const [kind, url] of Object.entries(links) as [keyof ImageLinks, string][]) {
+      const prior = existing.find((asset) => asset.kind === kind);
+      if (!url) {
+        if (prior) await tx.delete(episodeAssets).where(and(external, eq(episodeAssets.kind, kind)));
+        continue;
+      }
+      const id = prior?.id ?? crypto.randomUUID();
+      if (prior) await tx.update(episodeAssets).set({ url, updatedAt: now }).where(eq(episodeAssets.id, id));
+      else await tx.insert(episodeAssets).values({ id, episodeId, kind, url, createdAt: now, updatedAt: now });
+      saved.push({ id, kind, url });
+    }
+    return { ok: true, data: saved };
   });
 }

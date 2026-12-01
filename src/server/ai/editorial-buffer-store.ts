@@ -1,6 +1,7 @@
 import "server-only";
 
 import { and, eq, inArray } from "drizzle-orm";
+import { coverSettingsSchema, defaultCoverSettings, type CoverSettings } from "@/features/episodes/cover-settings";
 import { defaultEditorialSettings, type EditorialJob, type EditorialSettings } from "@/features/episodes/editorial-buffer-types";
 import { db } from "@/server/db";
 import { episodes } from "@/server/db/schema";
@@ -10,6 +11,13 @@ export type EditorialTransaction = Parameters<Parameters<typeof db.transaction>[
 export const editorialRunKind = "audia-editorial";
 export const editorialTraces = snakepitPipelineTraces;
 const programQueueId = (programId: string) => `audia-program:${programId}`;
+const coverFields = {
+  coverLabel: snakepitEditorialQueues.coverLabel,
+  coverColor: snakepitEditorialQueues.coverColor,
+  coverMode: snakepitEditorialQueues.coverMode,
+  logoUrl: snakepitEditorialQueues.logoUrl,
+  imageSearchQuery: snakepitEditorialQueues.imageSearchQuery,
+};
 export const editorialTraceId = (episodeId: string) => `audia-editorial:${episodeId}`;
 
 export function editorialJob(row: typeof editorialTraces.$inferSelect): EditorialJob {
@@ -30,20 +38,26 @@ export async function getEditorialSettings(programId: string, database: typeof d
   return row ?? defaultEditorialSettings;
 }
 
-export async function saveEditorialSettings(tx: EditorialTransaction, programId: string, startDate: string, settings: EditorialSettings) {
-  const values = { startDate, autoGenerate: settings.autoGenerate, bufferReadyTarget: settings.bufferTarget, updatedAt: new Date() };
+export async function saveEditorialSettings(
+  tx: EditorialTransaction, programId: string, startDate: string, settings: EditorialSettings, cover?: CoverSettings,
+) {
+  const values = { startDate, autoGenerate: settings.autoGenerate, bufferReadyTarget: settings.bufferTarget, updatedAt: new Date(), ...cover };
   await tx.insert(snakepitEditorialQueues).values({ id: programQueueId(programId), ...values })
     .onConflictDoUpdate({ target: snakepitEditorialQueues.id, set: values });
 }
 
 export async function listEditorialSettings(programIds: string[]) {
-  if (!programIds.length) return new Map<string, EditorialSettings>();
+  if (!programIds.length) return new Map<string, EditorialSettings & { coverSettings: CoverSettings }>();
   const rows = await db.select({
     id: snakepitEditorialQueues.id,
     autoGenerate: snakepitEditorialQueues.autoGenerate,
     bufferTarget: snakepitEditorialQueues.bufferReadyTarget,
+    ...coverFields,
   }).from(snakepitEditorialQueues).where(inArray(snakepitEditorialQueues.id, programIds.map(programQueueId)));
-  return new Map(rows.map(({ id, ...settings }) => [id.slice("audia-program:".length), settings]));
+  return new Map(rows.map(({ id, autoGenerate, bufferTarget, ...cover }) => {
+    const parsed = coverSettingsSchema.safeParse({ ...cover, logoUrl: cover.logoUrl ?? "" });
+    return [id.slice("audia-program:".length), { autoGenerate, bufferTarget, coverSettings: parsed.success ? parsed.data : defaultCoverSettings }];
+  }));
 }
 
 export async function enqueueEditorialEpisodes(tx: EditorialTransaction, ids: string[], force = false) {

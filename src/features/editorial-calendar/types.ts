@@ -1,4 +1,5 @@
 import type { EditorialJob, EditorialSettings } from "@/features/episodes/editorial-buffer-types";
+import type { CoverSettings } from "@/features/episodes/cover-settings";
 
 export type ProgramBlock = { id: string; title: string; prompt: string };
 export type PodcastProgram = EditorialSettings & {
@@ -9,6 +10,7 @@ export type PodcastProgram = EditorialSettings & {
   intro: string;
   outro: string;
   blocks: ProgramBlock[];
+  coverSettings: CoverSettings;
 };
 export type EpisodeStage = "pauta" | "recording" | "editing" | "publication" | "done";
 export type EpisodeResearchDraft = {
@@ -50,5 +52,5 @@ export type EpisodeCalendarItem = {
   research: EpisodeResearchDraft;
   publications: Record<string, string>;
   history: { stage: string; enteredAt: string | null; completedAt: string | null }[];
-  assets: { id: string; kind: string; altText: string; publicUrl?: string }[];
+  assets: { id: string; kind: string; altText: string; publicUrl?: string; createdAt?: string }[];
 };

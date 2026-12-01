@@ -7,6 +7,7 @@ import { SetupNotice } from "@/features/auth/setup-notice";
 import { auth, authSetupIssues } from "@/server/auth";
 import { getResearchSettings } from "@/server/ai/prompt-settings";
 import { defaultEditorialSettings } from "@/features/episodes/editorial-buffer-types";
+import { defaultCoverSettings } from "@/features/episodes/cover-settings";
 import { editorialJob, listEditorialJobs, listEditorialSettings } from "@/server/ai/editorial-buffer-store";
 import { db } from "@/server/db";
 import { episodeAssets, episodePublications, episodeResearch, episodeStageHistory, episodes, programs, programBlocks } from "@/server/db/schema";
@@ -51,7 +52,7 @@ export default async function HomePage() {
       weekdays: program.weekdays,
       intro: program.intro,
       outro: program.outro,
-      ...(automation.get(program.id) ?? defaultEditorialSettings),
+      ...(automation.get(program.id) ?? { ...defaultEditorialSettings, coverSettings: defaultCoverSettings }),
       blocks: blocks.filter((block) => block.programId === program.id)
         .sort((a, b) => a.position - b.position)
         .map(({ id, title, prompt }) => ({ id, title, prompt })),
@@ -85,6 +86,7 @@ export default async function HomePage() {
           id: asset.id,
           kind: asset.kind,
           altText: asset.altText,
+          createdAt: asset.createdAt.toISOString(),
           ...(!asset.storageKey && /^https?:\/\//i.test(asset.url) ? { publicUrl: asset.url } : {}),
         })),
     }))}

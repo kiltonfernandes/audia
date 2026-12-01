@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
-import { saveEditorialText, saveEpisodeImageLink, saveEpisodePublication, type EditorialField } from "@/features/episodes/editorial-actions";
+import { saveEditorialText, saveEpisodePublication, type EditorialField } from "@/features/episodes/editorial-actions";
 import { useOpenRouterProgress } from "@/features/integrations/openrouter-progress";
 import { updateEpisodeDetails } from "@/features/episodes/actions";
 import type { EpisodeCalendarItem } from "./types";
@@ -41,12 +41,12 @@ function descriptionHtml(text: string, episode: EpisodeCalendarItem) {
     return paragraph;
   }
 
-  const logo = image("description_logo", "Logo");
+  const logo = image("description_logo", "Logo do episódio");
   const firstParagraph = body.querySelector("p");
   if (logo && firstParagraph) firstParagraph.after(logo);
   else if (logo) body.prepend(logo);
   const band = image("description_band", "Imagem da banda");
-  const episodeHeading = heading(/^\s*neste epis[óo]dio\s*$/i);
+  const episodeHeading = heading(/^\s*neste epis[óo]dio\s*:?\s*$/i);
   if (band && episodeHeading) episodeHeading.before(band);
   else if (band) body.append(band);
 
@@ -78,7 +78,7 @@ export function EpisodeTextEditor({ episode, field, onChange }: {
     if (text === lastSaved) setText(episode[field]);
   }
   const hasChanges = text !== episode[field];
-  const html = preview ? editorialHtml(text) : "";
+  const html = preview ? field === "description" ? descriptionHtml(text, episode) : editorialHtml(text) : "";
 
   function save(event: React.FormEvent) {
     event.preventDefault();
@@ -145,13 +145,6 @@ export function EpisodeTextEditor({ episode, field, onChange }: {
   </form>;
 }
 
-export const imageLabels = {
-  cover: "Capa do episódio",
-  description_logo: "Logo",
-  description_band: "Imagem da banda",
-  description_cover: "Capa para a descrição",
-};
-
 export function EpisodeDetailsForm({ episode, onSaved }: {
   episode: EpisodeCalendarItem;
   onSaved: (patch: Partial<EpisodeCalendarItem>) => void;
@@ -213,60 +206,6 @@ export function EpisodeDetailsForm({ episode, onSaved }: {
       </div>
     </form>
   </details>;
-}
-
-export function EpisodeImageLinks({ episode, onUpdate }: {
-  episode: EpisodeCalendarItem;
-  onUpdate: (asset: { id: string; kind: string; url: string }) => void;
-}) {
-  return <section className="episode-editor" aria-label="Links das imagens">
-    <h3>Links das imagens</h3>
-    <p className="dialog-hint">Use links públicos diretos para incluir as imagens no HTML da descrição.</p>
-    {(Object.keys(imageLabels) as (keyof typeof imageLabels)[]).map((kind) => <EpisodeImageForm
-      key={kind}
-      episodeId={episode.id}
-      kind={kind}
-      savedUrl={episode.assets.find((asset) => asset.kind === kind && asset.publicUrl)?.publicUrl ?? ""}
-      onUpdate={onUpdate}
-    />)}
-  </section>;
-}
-
-function EpisodeImageForm({ episodeId, kind, savedUrl, onUpdate }: {
-  episodeId: string;
-  kind: keyof typeof imageLabels;
-  savedUrl: string;
-  onUpdate: (asset: { id: string; kind: string; url: string }) => void;
-}) {
-  const [url, setUrl] = useState(savedUrl);
-  const [message, setMessage] = useState("");
-  const [pending, startTransition] = useTransition();
-  function save(event: React.FormEvent) {
-    event.preventDefault();
-    startTransition(async () => {
-      setMessage("");
-      try {
-        const result = await saveEpisodeImageLink({ episodeId, kind, url: url.trim() });
-        if (!result.ok || !result.data) {
-          setMessage(result.ok ? "O Audia não retornou a imagem." : result.error);
-          return;
-        }
-        onUpdate(result.data);
-        setUrl(result.data.url);
-        setMessage("Salvo.");
-      } catch {
-        setMessage("O Audia não conseguiu salvar o link.");
-      }
-    });
-  }
-  return <form className="dialog-form publication-form" onSubmit={save}>
-    <label>{imageLabels[kind]}<input type="url" value={url} onChange={(event) => setUrl(event.target.value)} maxLength={2000} disabled={pending} placeholder="https://" /></label>
-    <div className="editor-toolbar">
-      <button className="button-secondary" disabled={pending || url.trim() === savedUrl}>Salvar link</button>
-      {savedUrl && <a href={savedUrl} target="_blank" rel="noreferrer">Abrir imagem ↗</a>}
-      <span className="dialog-hint" role="status">{message}</span>
-    </div>
-  </form>;
 }
 
 const platforms = [

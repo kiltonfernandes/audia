@@ -19,9 +19,9 @@ const chunkSession = z.object({
   part_size: z.number().int().positive(),
   session_endpoints: z.object({ upload_part: z.url(), commit: z.url() }),
 });
-const audioKind = z.enum(["raw_audio", "final_audio"]);
+const assetKind = z.enum(["raw_audio", "final_audio", "cover", "description_logo", "description_band", "description_cover"]);
 const uploadReceipt = z.object({
-  id: z.uuid(), ownerId: z.string(), episodeId: z.uuid(), folderId: boxId, kind: audioKind,
+  id: z.uuid(), ownerId: z.string(), episodeId: z.uuid(), folderId: boxId, kind: assetKind,
   fileName: z.string(), uploadName: z.string(), size: z.number().int().positive().max(boxUploadLimit), expiresAt: z.number(),
 });
 

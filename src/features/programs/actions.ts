@@ -2,6 +2,7 @@
 
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
+import { coverSettingsSchema } from "@/features/episodes/cover-settings";
 import { getCurrentUserId } from "@/server/auth/session";
 import { saveEditorialSettings } from "@/server/ai/editorial-buffer-store";
 import { startEditorialBuffer } from "@/server/ai/start-editorial-buffer";
@@ -16,6 +17,7 @@ const programInput = z.object({
   outro: z.string().max(5000),
   autoGenerate: z.boolean(),
   bufferTarget: z.number().int().nonnegative(),
+  coverSettings: coverSettingsSchema.optional(),
   blocks: z.array(z.object({ title: z.string().trim().min(1).max(100), prompt: z.string().trim().min(1).max(5000) })).max(30),
 });
 
@@ -32,7 +34,7 @@ export async function saveProgram(raw: CreateProgramInput, programId?: string): 
 
   const now = new Date();
   const id = programId ?? crypto.randomUUID();
-  const { blocks, weekdays, autoGenerate, bufferTarget, ...details } = parsed.data;
+  const { blocks, weekdays, autoGenerate, bufferTarget, coverSettings, ...details } = parsed.data;
   const values = { ...details, weekdays: [...new Set(weekdays)].sort((a, b) => a - b), updatedAt: now };
 
   const result = await db.transaction<ActionResult<{ id: string; name: string }>>(async (tx) => {
@@ -47,7 +49,7 @@ export async function saveProgram(raw: CreateProgramInput, programId?: string): 
     if (blocks.length) await tx.insert(programBlocks).values(blocks.map((block, position) => ({
       ...block, id: crypto.randomUUID(), programId: id, position, createdAt: now, updatedAt: now,
     })));
-    await saveEditorialSettings(tx, id, details.startDate, { autoGenerate, bufferTarget });
+    await saveEditorialSettings(tx, id, details.startDate, { autoGenerate, bufferTarget }, coverSettings);
     return { ok: true, data: { id, name: values.name } };
   });
   if (result.ok && programId && autoGenerate) await startEditorialBuffer(ownerId, id);
