@@ -9,6 +9,7 @@ import { CalendarDays, ChevronLeft, ChevronRight, CircleHelp, Moon, Plus, Search
 import { createAlbumBatch, createEpisode, completeCurrentStage, type CreateEpisodeInput } from "@/features/episodes/actions";
 import type { EditorialField } from "@/features/episodes/editorial-actions";
 import { getProductionDates } from "@/features/episodes/production-schedule";
+import type { ResearchSettings } from "@/features/episodes/research-settings";
 import { saveProgram, type CreateProgramInput } from "@/features/programs/actions";
 import { EpisodeDetailsForm, EpisodeImageLinks, EpisodePublications, EpisodeTextEditor, imageLabels } from "./episode-editor";
 import { EpisodeRecorder } from "./episode-recorder";
@@ -31,7 +32,12 @@ function suggestProductionDate(program?: PodcastProgram) {
   return format(start, "yyyy-MM-dd");
 }
 
-export function CalendarWorkspace({ userName, programs: initialPrograms, episodes: initialEpisodes }: { userName: string; programs: PodcastProgram[]; episodes: EpisodeCalendarItem[] }) {
+export function CalendarWorkspace({ userName, researchFields, programs: initialPrograms, episodes: initialEpisodes }: {
+  userName: string;
+  researchFields: ResearchSettings["fields"];
+  programs: PodcastProgram[];
+  episodes: EpisodeCalendarItem[];
+}) {
   const router = useRouter();
   const [programs, setPrograms] = useState(initialPrograms);
   const [episodes, setEpisodes] = useState(initialEpisodes);
@@ -279,6 +285,7 @@ export function CalendarWorkspace({ userName, programs: initialPrograms, episode
     {activeEpisode && <EpisodeDialogPanel
       key={activeEpisode.id}
       episode={activeEpisode}
+      researchFields={researchFields}
       onClose={() => setActiveEpisode(null)}
       onComplete={() => onCompleteStage(activeEpisode.id)}
       busy={busy}
@@ -485,8 +492,9 @@ function AlbumBatchDialog({ programs, onClose, onSaved }: {
   </Modal>;
 }
 
-function EpisodeDialogPanel({ episode, onClose, onComplete, busy, onChange }: {
+function EpisodeDialogPanel({ episode, researchFields, onClose, onComplete, busy, onChange }: {
   episode: EpisodeCalendarItem;
+  researchFields: ResearchSettings["fields"];
   onClose: () => void;
   onComplete: () => void;
   busy: boolean;
@@ -562,7 +570,7 @@ function EpisodeDialogPanel({ episode, onClose, onComplete, busy, onChange }: {
         </>}
         {tab === "editorial" && <EpisodeTextEditor episode={episode} field="pauta" onChange={editText} />}
         <div hidden={tab !== "research"}>
-          <EpisodeResearchPanel episode={episode} onSave={(research) => onChange((current) => ({ ...current, research }))} />
+          <EpisodeResearchPanel episode={episode} fields={researchFields} onSave={(research) => onChange((current) => ({ ...current, research }))} />
         </div>
         <div hidden={tab !== "audio"}>
           <AssetUploadPanel episode={episode} kinds={["raw_audio", "final_audio"]} onAssetUploaded={addAsset} />

@@ -5,6 +5,7 @@ import { CalendarWorkspace } from "@/features/editorial-calendar/calendar-worksp
 import { emptyResearch } from "@/features/editorial-calendar/types";
 import { SetupNotice } from "@/features/auth/setup-notice";
 import { auth, authSetupIssues } from "@/server/auth";
+import { getResearchSettings } from "@/server/ai/research-settings";
 import { db } from "@/server/db";
 import { episodeAssets, episodePublications, episodeResearch, episodeStageHistory, episodes, programs, programBlocks } from "@/server/db/schema";
 
@@ -19,9 +20,10 @@ export default async function HomePage() {
   if (!session) redirect("/sign-in");
 
   const ownerId = session.user.id;
-  const [programRows, episodeRows] = await Promise.all([
+  const [programRows, episodeRows, researchSettings] = await Promise.all([
     db.select().from(programs).where(eq(programs.ownerId, ownerId)).orderBy(asc(programs.name)),
     db.select().from(episodes).where(eq(episodes.ownerId, ownerId)).orderBy(asc(episodes.productionDate)),
+    getResearchSettings(ownerId),
   ]);
   const [blocks, history, assets, publications, research] = await Promise.all([
     programRows.length ? db.select().from(programBlocks).where(inArray(programBlocks.programId, programRows.map((program) => program.id))) : Promise.resolve([]),
@@ -36,6 +38,7 @@ export default async function HomePage() {
 
   return <CalendarWorkspace
     userName={session.user.name}
+    researchFields={researchSettings.fields}
     programs={programRows.map((program) => ({
       id: program.id,
       name: program.name,

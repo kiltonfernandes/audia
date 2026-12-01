@@ -8,7 +8,9 @@ import { getCurrentUserId } from "@/server/auth/session";
 import { db } from "@/server/db";
 import { episodeResearch, episodes, programBlocks, programs } from "@/server/db/schema";
 import { completeWithOpenRouter } from "@/server/ai/openrouter";
+import { getResearchSettings } from "@/server/ai/research-settings";
 import type { ActionResult } from "@/features/programs/actions";
+import { enabledResearchInputs, researchFields } from "./research-settings";
 
 export async function generateEpisodePauta(episodeId: string): Promise<ActionResult<{ content: string }>> {
   if (!z.string().uuid().safeParse(episodeId).success) return { ok: false, error: "Episódio inválido." };
@@ -54,27 +56,31 @@ export async function generateEpisodePauta(episodeId: string): Promise<ActionRes
   }
 }
 
-const researchRequest = z.object({ episodeId: z.uuid(), query: z.string().trim().max(500) });
+const researchRequest = z.object({
+  episodeId: z.uuid(),
+  inputs: z.object(Object.fromEntries(researchFields.map(([key, , limit]) => [key, z.string().trim().max(limit).optional()]))),
+});
 
 export async function generateEpisodeResearch(raw: z.infer<typeof researchRequest>): Promise<ActionResult<{ content: string; sources: string[] }>> {
   const parsed = researchRequest.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "Confira a consulta da pesquisa." };
   const ownerId = await getCurrentUserId();
   if (!ownerId) return { ok: false, error: "Sua sessão expirou. Entre novamente." };
-  const { episodeId, query } = parsed.data;
+  const { episodeId, inputs } = parsed.data;
   const [episode] = await db.select().from(episodes)
     .where(and(eq(episodes.id, episodeId), eq(episodes.ownerId, ownerId))).limit(1);
   if (!episode) return { ok: false, error: "Episódio não encontrado." };
 
   const topic = episode.topicType === "news" ? episode.news : [episode.band, episode.album].filter(Boolean).join(" — ");
-  const prompt = [
-    "Pesquise o tema deste episódio. Organize os fatos confirmados em tópicos e indique o que falta verificar.",
-    `Tema: ${topic ?? episode.title}`,
-    ...(query ? [`Consulta sugerida pelo produtor: ${query}`] : []),
-    ...(episode.newsUrl ? [`Referência sugerida: ${episode.newsUrl}`] : []),
-  ].join("\n");
   try {
-    const { text, sources } = await completeWithOpenRouter(ownerId, "research", prompt);
+    const settings = await getResearchSettings(ownerId);
+    const enabledInputs = enabledResearchInputs(settings.fields, inputs);
+    const prompt = [
+      `Tema: ${topic || episode.title}`,
+      ...(episode.newsUrl ? [`Referência sugerida: ${episode.newsUrl}`] : []),
+      ...researchFields.flatMap(([key, label]) => enabledInputs[key] ? [`${label}: ${enabledInputs[key]}`] : []),
+    ].join("\n\n");
+    const { text, sources } = await completeWithOpenRouter(ownerId, "research", prompt, settings.systemPrompt);
     return { ok: true, data: { content: text.slice(0, 20_000), sources } };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : "A pesquisa não pôde ser concluída." };

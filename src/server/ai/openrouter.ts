@@ -1,5 +1,6 @@
 import "server-only";
 
+import { defaultResearchSettings } from "@/features/episodes/research-settings";
 import {
   openRouterChatEndpoint,
   type AiEndpointKind,
@@ -27,6 +28,7 @@ export async function requestOpenRouter(
   prompt: string,
   mode: AiEndpointKind | "test",
   timeout: number,
+  systemPrompt?: string,
 ): Promise<Completion> {
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
   if (!apiKey) throw new Error("Configure OPENROUTER_API_KEY no Vercel.");
@@ -35,7 +37,7 @@ export async function requestOpenRouter(
   // Sonar already searches the web. Other research models use OpenRouter's search tool.
   const webSearch = mode === "research" && !model.startsWith("perplexity/sonar");
   const system = mode === "research"
-    ? "Você pesquisa fatos para podcasts. Consulte fontes na web, diferencie fatos de incertezas, inclua URLs verificáveis e responda em português brasileiro."
+    ? systemPrompt ?? defaultResearchSettings.systemPrompt
     : "Você é assistente editorial de podcasts. Escreva em português brasileiro, siga o formato solicitado e não invente fatos ou fontes. Quando faltarem informações, sinalize isso claramente.";
   try {
     const response = await fetch(openRouterChatEndpoint, {
@@ -83,7 +85,7 @@ export async function requestOpenRouter(
   }
 }
 
-export async function completeWithOpenRouter(ownerId: string, kind: AiEndpointKind, prompt: string): Promise<Completion> {
+export async function completeWithOpenRouter(ownerId: string, kind: AiEndpointKind, prompt: string, systemPrompt?: string): Promise<Completion> {
   const endpoints = await listAiEndpoints(ownerId, kind);
   if (endpoints.length === 0 && kind === "execution") {
     const model = process.env.OPENROUTER_MODEL?.trim() || "openrouter/free";
@@ -100,7 +102,8 @@ export async function completeWithOpenRouter(ownerId: string, kind: AiEndpointKi
     const remaining = deadline - Date.now();
     if (remaining <= 0) break;
     try {
-      return await requestOpenRouter(endpoint.model, prompt, kind, Math.min(remaining, kind === "research" ? 42_000 : 32_000));
+      const timeout = Math.min(remaining, kind === "research" ? 42_000 : 32_000);
+      return await requestOpenRouter(endpoint.model, prompt, kind, timeout, systemPrompt);
     } catch (error) {
       failures.push(`${endpoint.model}: ${error instanceof Error ? error.message : "Módulo indisponível."}`);
     }

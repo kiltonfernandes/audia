@@ -2,6 +2,7 @@ import Link from "next/link";
 
 const tabs = [
   ["ai", "Endpoints de IA", "/settings/ai"],
+  ["prompts", "System prompt", "/settings/prompts"],
   ["integrations", "Integrações", "/settings/integrations"],
 ] as const;
 

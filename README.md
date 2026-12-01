@@ -145,6 +145,11 @@ The self-contained design iterations remain under [`prototypes/`](prototypes/). 
 
 Add each meaningful change at the top of this log, in release-note style, with its date and a concise summary.
 
+### 2026-11-30 — Episode research prompt settings
+
+- Added **Configurações → System prompt** to customize the episode research instructions and switch each input on or off.
+- Enabled fields can inform the AI research. Disabled fields are hidden from the episode form and excluded from its OpenRouter research request.
+
 ### 2026-11-30 — Simplified OpenRouter configuration
 
 - Reduced OpenRouter endpoint settings to the model ID and request URL, with a single server-side Vercel secret.
